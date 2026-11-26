@@ -4,10 +4,13 @@
 // ported for Media: no elevated line, no timetable trains, no tunnels.
 //
 // Data flow, all of it files on the page's own origin:
-// - output/live/vehicles.json: written every 15 s by scripts/38_live_feed.py
-//   on the machine that serves the pages (it asks SEPTA; this page never
-//   does), or by scripts/38b_live_replay.py with made-up vehicles, which the
-//   file then says of itself ("made_up") and the status line repeats.
+// - output/live/vehicles.json: SEPTA's latest positions, kept by the server
+//   (it asks SEPTA; this page never does). On a site, a small function of
+//   the site answers this address and asks SEPTA when a page asks and its
+//   last answer is more than 15 s old; on a machine where the pages are tried
+//   out, scripts/38_live_feed.py writes the file every 15 s, or
+//   scripts/38b_live_replay.py does with made-up vehicles, which the file
+//   then says of itself ("made_up") and the status line repeats.
 // - output/media/transit/<gtfs>/: route shapes in map px and the outline of
 //   drawn ground (scripts/35_build_transit.py); sprites.png (37_vehicle_sprites.py).
 // - output/media/overlays/<map version>/occlusion: building masks

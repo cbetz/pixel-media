@@ -8,15 +8,18 @@
 <!-- No page address is passed on to any other site -->
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
-<!-- Icons: neutral placeholders (tests/viewer_site_images.py), to be replaced
-     by crops of the finished map. -->
+<!-- Icons: in the project's own files these are neutral placeholders
+     (tests/viewer_site_images.py). A copy put together for a site carries crops
+     of its own map under the same names (scripts/34_site_images.py). -->
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pixel Media">
 <meta property="og:title" content="About Pixel Media">
 <meta property="og:description" content="How Pixel Media, an AI-generated isometric pixel-art map of Media Borough, Pennsylvania, is made, and the public data behind it.">
-<!-- Link previews need absolute addresses, and no host is chosen yet (see index.html). -->
+<!-- Link previews: the tags that need the site's absolute address are not in
+     the project's own files. A copy put together for a site gets them on the
+     lines after this comment (see index.html). -->
 <!-- Own stylesheet, not viewer.css: the map page locks scrolling for the
      zoomable viewer; this page is a normal scrolling document. -->
 <link rel="stylesheet" href="about.css">
@@ -71,14 +74,18 @@
   </ul>
 
   <!-- The two live layers (viewer.js TRANSIT_CUTS, transit.js, weather.js). Said in words that are true of
-       every copy: a copy without the vehicle files shows no vehicles, and the page says "where". Nothing is
-       published: the feed is a script on the machine that serves these pages (scripts/38_live_feed.py). -->
+       every copy: a copy without the vehicle files shows no vehicles, and the page says "where". The page
+       reads two small files from its own server, output/live/vehicles.json and output/live/weather.json.
+       On a site, a small function of the site answers both: it asks SEPTA or the weather service when a
+       page asks and its last answer is too old (15 seconds, five minutes), which is what "How often" says
+       below. On a machine where the pages are tried out, scripts/38_live_feed.py writes the same two
+       files on a timer instead. -->
   <h2 id="vehicles">Live vehicles</h2>
   <p>Where a copy of the map has been set up for it, SEPTA&rsquo;s vehicles move on the map: the trolley on State Street (route D1, long known as Route 101), the buses that pass through the borough, and Media/Wawa Line trains at the station.</p>
   <ul>
     <li><strong>What is shown.</strong> Each vehicle is drawn where SEPTA last reported it, set on its route and moved along it until the next report, so the map runs a little behind the street. The reports themselves are often half a minute old or more. Vehicles are simple boxes drawn to scale, and they pass behind buildings. Click or tap one for its route, its destination and how late SEPTA says it is.</li>
     <li><strong>Where it comes from.</strong> SEPTA&rsquo;s public TransitView and TrainView feeds for the positions, and SEPTA&rsquo;s published timetable for the lines of the routes.</li>
-    <li><strong>How often.</strong> The computer that serves these pages asks SEPTA every 15 seconds and keeps the latest answer as a small file beside the map. The map page reads that file every 15 seconds while its tab is in front.</li>
+    <li><strong>How often.</strong> Only when somebody is looking. The map page asks the server that sent the page for a small file of vehicle positions, every 15 seconds while its tab is in front. If the server&rsquo;s copy of that file is at least 15 seconds old, it asks SEPTA and keeps the new answer; otherwise it sends the copy it has. With no map open, nobody asks, and SEPTA is not asked either.</li>
     <li><strong>What your browser asks.</strong> Only that file, from the same server as the page. Your browser never talks to SEPTA.</li>
     <li><strong>A quiet town.</strong> By the timetable there is one trolley in town most of the day, now and then a bus or a train, and at times nothing at all. The line under the search box says how many vehicles are on the map, and says so when there are none.</li>
   </ul>
@@ -87,7 +94,7 @@
   <p>When it rains or snows at Philadelphia International Airport, rain or snow falls over the map, and a thunderstorm darkens it and adds a lightning bolt now and then. Otherwise nothing changes.</p>
   <ul>
     <li><strong>Where it comes from.</strong> The National Weather Service&rsquo;s latest report from the airport (station KPHL), about 9 miles east-southeast of Media. It is not a reading taken in Media, and the weather in town can differ. The line under the search box and the temperature badge, marked PHL, both say that the reading is the airport&rsquo;s.</li>
-    <li><strong>How often.</strong> The airport reports about once an hour, more often when the weather changes. The computer that serves these pages asks the weather service every five minutes and keeps the answer as a small file beside the map; the map page reads that file every five minutes. A report more than two hours old is not shown.</li>
+    <li><strong>How often.</strong> The airport reports about once an hour, more often when the weather changes. The map page asks the server that sent the page for the latest report, as a small file, when it opens and every five minutes while its tab is in front. If the server&rsquo;s copy of that file is at least five minutes old, it asks the weather service and keeps the new answer; otherwise it sends the copy it has. With no map open, nobody asks, and the weather service is not asked either. A report more than two hours old is not shown.</li>
     <li><strong>What your browser asks.</strong> Only that file, from the same server as the page. Your browser never talks to the weather service.</li>
     <li><strong>If your device is set to reduce motion,</strong> nothing falls and nothing glides: vehicles stand where they were last reported.</li>
   </ul>
@@ -111,7 +118,7 @@
 
   <h2>Where the code comes from</h2>
   <p>Pixel Media is built on <a href="https://github.com/sstirling/pixel-philly">Pixel Philly</a> by Stephen Stirling, an isometric pixel-art map of Philadelphia published under the MIT licence. The code, the camera and the method (a 3D model from public data, rendered and then redrawn as pixel art) come from that project. Pixel Philly in turn credits <a href="https://isometric.nyc">isometric-nyc</a> and <a href="https://tiny.london">tiny.london</a>, where the idea comes from.</p>
-  <p>The changes made for Media, by the Pixel Media project, are under the same MIT licence.</p>
+  <p>The changes made for Media, by the Pixel Media project, are under the same MIT licence. <a href="LICENSE.txt">The licence text</a>, with the copyright notices of both projects, is served with these pages.</p>
   <ul class="sources">
     <li>Map viewer<span class="what">OpenSeadragon, BSD 3-Clause licence (<a href="vendor/LICENSE-openseadragon.txt">its licence text</a>). It is served with these pages, not loaded from another site.</span></li>
     <li>3D rendering<span class="what">three.js, MIT licence.</span></li>

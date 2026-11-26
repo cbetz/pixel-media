@@ -13,8 +13,10 @@
 // submitted. A search sends the typed text to one geocoder (geocode.js).
 // There are no analytics, cookies or storage. The live layers (vehicles and
 // weather, at the end of this file) read files from the same origin too:
-// whatever asks SEPTA or the weather service is a script on the server's
-// side (scripts/38_live_feed.py), never this page.
+// whatever asks SEPTA or the weather service runs on the server's side,
+// never in this page (on a site, a small function of the site that
+// scripts/45_build_site.py puts there; on a machine where the pages are
+// tried out, scripts/38_live_feed.py).
 //
 // With no #x/y/z link, the map opens on State Street (START_VIEW), so the
 // screen is filled with map detail rather than the edges of the data; the home
@@ -332,8 +334,8 @@ async function show(found) {
     css.rel = "stylesheet";
     css.href = "live.css";
     document.head.append(css);
-    // The feed's files, where scripts/38_live_feed.py writes them: beside the
-    // map, on the page's own origin
+    // The feed's two files: beside the map, on the page's own origin (what
+    // answers there is said at the top of this file)
     const feed = "../output/live/";
     const line = (id) => {
       const p = document.createElement("p");

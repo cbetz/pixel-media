@@ -8,17 +8,20 @@
 <!-- No page address is passed on to any other site -->
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
-<!-- Icons: neutral placeholders (tests/viewer_site_images.py), to be replaced
-     by crops of the finished map. -->
+<!-- Icons: in the project's own files these are neutral placeholders
+     (tests/viewer_site_images.py). A copy put together for a site carries crops
+     of its own map under the same names (scripts/34_site_images.py). -->
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pixel Media">
 <meta property="og:title" content="Pixel Media">
 <meta property="og:description" content="An isometric pixel-art map of Media Borough, Pennsylvania: an AI-generated illustration, drawn by an image model from a 3D render of open data.">
-<!-- Link previews need absolute addresses, and no host is chosen yet. When
-     one is, add og:url, og:image (og-image.jpg, 1200 x 630, with its
-     og:image:width, og:image:height and og:image:alt) and twitter:card. -->
+<!-- Link previews: og:url, og:image (og-image.jpg, 1200 x 630, with its width,
+     height and alt), twitter:card and the canonical link need the site's
+     absolute address, which the project's own files do not know and do not
+     carry. A copy put together for a site gets them on the lines after this
+     comment (scripts/45_build_site.py --site-url). -->
 <link rel="stylesheet" href="viewer.css">
 </head>
 <body>

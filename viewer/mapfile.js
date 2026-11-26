@@ -6,11 +6,12 @@
 // origin as the page; nothing here can point at another host.
 
 export const DEFAULT_AREA = "media";
-// The first finished map will be v1. Until it exists, the page falls back to
-// the local previews the tile builder makes, in this order: r1 (the untouched
-// 3D render, --stage render) and v0-synthetic (a test pattern, --stage
-// synthetic). map.json says which kind a map is ("preview", "stage",
-// "description") and the page shows that.
+// The finished map is v1: what a page shows when its address names no
+// version. Where there is no v1 (a machine on which none has been cut), the
+// page falls back to the previews the tile builder makes, in this order: r1
+// (the untouched 3D render, --stage render) and v0-synthetic (a test pattern,
+// --stage synthetic). A site is given v1 and no preview. map.json says which
+// kind a map is ("preview", "stage", "description") and the page shows that.
 export const DEFAULT_VERSION = "v1";
 export const PREVIEW_VERSIONS = ["r1", "v0-synthetic"];
 

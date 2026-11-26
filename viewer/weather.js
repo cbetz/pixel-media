@@ -7,8 +7,11 @@
 // miles (14 km) east-southeast of Media. It is the only station this project
 // knows; it is not a reading taken in Media, and every wording here says so.
 //
-// Data: output/live/weather.json, written every 5 minutes by
-// scripts/38_live_feed.py on the machine that serves the pages. {"observed",
+// Data: output/live/weather.json, kept by the server: on a site, a small
+// function of the site answers this address and asks the weather service
+// when a page asks and its last answer is more than 5 minutes old; on a
+// machine where the pages are tried out, scripts/38_live_feed.py writes the
+// file every 5 minutes. {"observed",
 // "kind": "snow"|"rain"|"mix"|null, "intensity": "light"|"moderate"|"heavy"|
 // null, "text", "temp_c", "night", "thunder"}. The page asks its own server
 // for that file and nobody else for anything. A file that is missing, stale

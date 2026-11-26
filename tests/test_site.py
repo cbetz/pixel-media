@@ -1,0 +1,1106 @@
+"""scripts/45_build_site.py: the folder that is uploaded as the site, and its check;
+and scripts/34_site_images.py, which cuts the site's images from the published cut.
+
+Everything is made here, in temporary folders, as the viewer's tests make their
+site (tests/viewer_site.py): a made-up map on Media's frame lattice cut as the
+finished version, its vehicle files (the viewer tests' write_layers), a freeze
+manifest written by the freeze tool's own hash, a copy of viewer/ that names
+that version among the cuts with vehicle files, and a stand-in for the host's
+function. Nothing is uploaded and nothing leaves the machine: the script itself
+only writes a folder, and the one browser test runs against 127.0.0.1.
+
+Three kinds of test: what is refused before anything is written (one planted
+cause each), what the check finds in a folder (one planted fault each, in the
+sources and in an assembled folder), and what an assembled site holds and asks
+for (the fixed list, the tags from --site-url, the host's files, the images,
+and the pages in a browser).
+"""
+
+import importlib.util
+import io
+import json
+import re
+import shutil
+import struct
+import time
+import tomllib
+import urllib.parse
+import zlib
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
+
+import test_viewer as tv
+import viewer_site as vs
+from pixelmedia.projection import REPO_ROOT
+
+VIEWER = REPO_ROOT / "viewer"
+SITE = "https://map.example.org"
+RUN = "the_run_that_drew_it"
+
+
+def _script(name):
+    spec = importlib.util.spec_from_file_location(name[3:-3], REPO_ROOT / "scripts" / name)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+build = _script("45_build_site.py")
+images = _script("34_site_images.py")
+freeze = _script("26_freeze_map.py")
+
+AREA, VERSION = tv.DEFAULT_AREA, tv.DEFAULT_VERSION
+LIVE = ["/output/live/vehicles.json", "/output/live/weather.json"]
+# The host's function, as a stand-in: the script copies it byte for byte and never reads its code
+FUNCTION = "export default { async fetch(request, env) { return env.ASSETS.fetch(request); } };\n"
+ROUTES = json.dumps({"version": 1, "include": LIVE, "exclude": []}) + "\n"
+CUTS_LINE = re.compile(r"^const TRANSIT_CUTS = new Map\(\[.*\]\);$", re.M)
+
+
+def freeze_now(root, version=VERSION):
+    """FROZEN_<version>.json as scripts/26_freeze_map.py writes it, by its own hash of the folder."""
+    digest, counts = freeze.tree_digest(root / "output" / AREA / "tiles" / version)
+    (root / "output" / AREA / f"FROZEN_{version}.json").write_text(json.dumps(
+        {"map": f"output/{AREA}/tiles/{version}/", "tree_sha256": digest, "files": counts["files"], "drawing_run": RUN}) + "\n")
+
+
+def rewrite(path, change):
+    """A JSON file with `change(its content)` applied."""
+    data = json.loads(path.read_text())
+    change(data)
+    path.write_text(json.dumps(data, indent=2) + "\n")
+
+
+def make_project(folder):
+    """What a project holds when a site is put together, in `folder`: root/output/ with the finished cut
+    (frozen), its masks, the routes and sprites, and, as on a machine where the feed has run, a live file
+    that must never be taken; viewer/, the repository's with the cut named for vehicles; worker/."""
+    root = folder / "root"
+    vs.write_map(root, VERSION, name=AREA, stage="water", preview=False, label="Media Borough, Pennsylvania",
+                 description="AI-generated illustration, drawn by an image model from a 3D render of open data.",
+                 note=None, overlap=0, source=f"{RUN}/water")
+    tiles = root / "output" / AREA / "tiles" / VERSION
+    # The test map is cut by libvips directly, which leaves its own note of the run; the tile builder removes it
+    (tiles / "map_files" / "vips-properties.xml").unlink()
+    tv.write_layers(root, VERSION)
+    freeze_now(root)
+    shutil.copytree(VIEWER, folder / "viewer")
+    js = folder / "viewer" / "viewer.js"
+    text, n = CUTS_LINE.subn(f'const TRANSIT_CUTS = new Map([["{VERSION}", {{ trees: false }}]]);', js.read_text())
+    assert n == 1
+    js.write_text(text)
+    (folder / "worker").mkdir()
+    (folder / "worker" / "site-live.js").write_text(FUNCTION)
+    (folder / "worker" / "site-routes.json").write_text(ROUTES)
+    return SimpleNamespace(folder=folder, root=root, viewer=folder / "viewer", worker=folder / "worker", tiles=tiles,
+                           overlay=root / "output" / AREA / "overlays" / VERSION, transit=root / "output" / AREA / "transit")
+
+
+@pytest.fixture(scope="module")
+def project(tmp_path_factory):
+    """The project as it should be. Tests read it; one that plants something takes a copy (planted)."""
+    return make_project(tmp_path_factory.mktemp("site_project"))
+
+
+@pytest.fixture
+def planted(project, tmp_path):
+    """A copy of the project for one test to plant a fault in."""
+    shutil.copytree(project.folder, tmp_path / "project")
+    f = tmp_path / "project"
+    return SimpleNamespace(folder=f, root=f / "root", viewer=f / "viewer", worker=f / "worker",
+                           tiles=f / "root" / "output" / AREA / "tiles" / VERSION,
+                           overlay=f / "root" / "output" / AREA / "overlays" / VERSION,
+                           transit=f / "root" / "output" / AREA / "transit")
+
+
+def run(p, out, *, version=VERSION, site=SITE, check=False, extra=()):
+    """The script as the command line runs it. Returns the report it wrote beside the folder; SystemExit
+    where it refuses or the check finds something."""
+    build.main(["--version", version, "--site-url", site, "--check" if check else "--out", str(out),
+                "--root", str(p.root), "--viewer", str(p.viewer), "--worker", str(p.worker), *extra])
+    return json.loads(out.with_name(out.name + ".check.json").read_text())
+
+
+def report_of(out):
+    return json.loads(out.with_name(out.name + ".check.json").read_text())
+
+
+def files_in(folder):
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+
+
+@pytest.fixture(scope="module")
+def assembled(project, tmp_path_factory):
+    """The project's site, assembled once: the folder and the report."""
+    out = tmp_path_factory.mktemp("site_out") / "site"
+    return SimpleNamespace(out=out, report=run(project, out), project=project)
+
+
+@pytest.fixture
+def site_copy(assembled, tmp_path):
+    """A copy of the assembled folder for one test to plant a fault in, to be checked with --check."""
+    shutil.copytree(assembled.out, tmp_path / "site")
+    return tmp_path / "site"
+
+
+# --- what an assembled site holds ---------------------------------------------------------------------
+
+def test_the_site_is_the_fixed_list_and_nothing_else(assembled, project):
+    out, report = assembled.out, assembled.report
+    assert report["ok"] is True and report["findings"] == []
+    meta = json.loads((project.tiles / "map.json").read_text())
+    tiles = [f"output/{AREA}/tiles/{VERSION}/{f}" for f in ["map.dzi", "map.json"]
+             + [f"map_files/{p.parent.name}/{p.name}" for p in project.tiles.glob("map_files/*/*.webp")]]
+    masks = [f"output/{AREA}/overlays/{VERSION}/{f}" for f in ["occlusion.json"]
+             + [f"occlusion_files/{p.parent.name}/{p.name}" for p in project.overlay.glob("occlusion_files/*/*.png")]]
+    transit = [f"output/{AREA}/transit/{f}" for f in ["sprites.json", "sprites.png", f"{tv.GTFS}/routes.json"]
+               + [f"{tv.GTFS}/routes/{r}.json" for r in tv.ROUTES]]
+    viewer = [f"viewer/{f}" for f in build.VIEWER_FILES + build.SITE_IMAGES]
+    host = ["_headers", "_redirects", "_routes.json", "_worker.js", "index.html", "404.html", "robots.txt", "LICENSE.txt"]
+    assert files_in(out) == sorted(tiles + masks + transit + viewer + host) == report["files"]
+    assert len(tiles) == 228 and len(masks) == 213 and meta["width"] == vs.WIDTH
+    # Never: a live file (the project has one), a hidden file, a link, a folder that holds no file of the list
+    assert (project.root / "output" / "live" / "weather.json").exists() and not (out / "output" / "live").exists()
+    assert not [p for p in out.rglob("*") if p.name.startswith(".") or p.is_symlink()]
+    assert sorted(p.name for p in (out / "output").iterdir()) == [AREA]
+    assert sorted(p.name for p in (out / "output" / AREA).iterdir()) == ["overlays", "tiles", "transit"]
+    # Copies are the sources byte for byte, the function among them; the tiles hash to the frozen manifest
+    # by the freeze tool's own method, in the copy
+    for rel, source in [("_worker.js", project.worker / "site-live.js"), ("_routes.json", project.worker / "site-routes.json"),
+                        ("LICENSE.txt", project.viewer / "LICENSE.txt"), ("viewer/LICENSE.txt", project.viewer / "LICENSE.txt"),
+                        ("viewer/viewer.js", project.viewer / "viewer.js"),
+                        (f"output/{AREA}/tiles/{VERSION}/map.json", project.tiles / "map.json"),
+                        (f"output/{AREA}/transit/sprites.png", project.transit / "sprites.png")]:
+        assert (out / rel).read_bytes() == source.read_bytes(), rel
+    manifest = json.loads((project.root / "output" / AREA / f"FROZEN_{VERSION}.json").read_text())
+    assert freeze.tree_digest(out / "output" / AREA / "tiles" / VERSION)[0] == manifest["tree_sha256"]
+    assert report["looked_at"]["tiles"]["tree_sha256 of the copy"] == manifest["tree_sha256"]
+    # ... and the masks' and the routes' hashes are written down too (they are not frozen; two reports of
+    # one version show whether either was built again in between)
+    assert report["looked_at"][f"overlays/{VERSION}"]["tree_sha256 of the copy"] == freeze.tree_digest(out / "output" / AREA / "overlays" / VERSION)[0]
+    assert len(report["looked_at"]["transit"]["tree_sha256 of the copy"]) == 64
+    # The report lies beside the folder, not in it, and nothing else was left there
+    assert sorted(p.name for p in out.parent.iterdir()) == ["site", "site.check.json"]
+    # It says which folders the site was put together from, and that none of them is the repository's own
+    # (this project is a made-up one): the report of a trial must not read like the report of the real site
+    assert report["taken_from"] == {"output": str(project.root / "output"), "viewer": str(project.viewer),
+                                    "function": str(project.worker)}
+    assert report["not_the_repositorys"] == ["output", "viewer", "function"]
+    # The manifest itself (it holds the run's name and, on a real map, the prompt) is not part of a site
+    assert not list(out.rglob("FROZEN*")) and RUN not in "".join(p.read_text() for p in out.rglob("*.json") if p.name != "map.json")
+
+
+def test_the_fixed_list_is_the_viewer_folder():
+    # A file added to viewer/ is not published by accident: the script refuses until somebody has put it
+    # on the list (test_refusals), and this test says so the day the file is added
+    there = sorted(p.relative_to(VIEWER).as_posix() for p in VIEWER.rglob("*") if p.is_file() and not p.name.startswith("."))
+    assert there == sorted(build.VIEWER_FILES + build.SITE_IMAGES)
+    assert len(set(build.VIEWER_FILES)) == len(build.VIEWER_FILES) and not set(build.VIEWER_FILES) & set(build.SITE_IMAGES)
+    assert set(images.NAMES) == set(build.SITE_IMAGES)
+
+
+def test_what_the_project_has_and_no_page_asks_for_is_left_out_and_named(planted, tmp_path):
+    # Another cut, a preview, an older timetable release, the mask pyramid's description file, a hidden
+    # file beside the pages: none is taken, and the report names what lay in the folders it read
+    other = planted.root / "output" / AREA / "tiles" / "t9-test"
+    shutil.copytree(planted.tiles, other)
+    shutil.copytree(planted.tiles, planted.root / "output" / AREA / "tiles" / "r1")
+    shutil.copytree(planted.overlay, planted.root / "output" / AREA / "overlays" / "t9-test")
+    (planted.overlay / "occlusion.dzi").write_text("<Image/>")
+    (planted.transit / "v202501010" / "routes").mkdir(parents=True)
+    (planted.transit / "v202501010" / "routes.json").write_text("{}")
+    (planted.viewer / ".DS_Store").write_bytes(b"\0\0\0\1Bud1")
+    (planted.root / "output" / "live" / "vehicles.json").write_text(json.dumps(tv.feed()))
+    out = tmp_path / "site"
+    report = run(planted, out)
+    assert report["ok"] and files_in(out) == report["files"]
+    names = " ".join(files_in(out))
+    for gone in ("t9-test", "/r1/", "occlusion.dzi", "v202501010", ".DS_Store", "output/live"):
+        assert gone not in names, gone
+    assert report["left_out"] == ["viewer/.DS_Store (hidden)",
+                                  f"output/{AREA}/overlays/{VERSION}/occlusion.dzi (no page asks for it)",
+                                  f"output/{AREA}/transit/v202501010/routes.json (no page asks for it)"]
+
+
+# --- what is refused, before anything is written --------------------------------------------------------
+
+def _edit_map(p, **change):
+    rewrite(p.tiles / "map.json", lambda m: m.update(change))
+    freeze_now(p.root)                  # so that the freeze is not what refuses
+
+
+def _not_named(p):
+    js = p.viewer / "viewer.js"
+    js.write_text(CUTS_LINE.sub('const TRANSIT_CUTS = new Map([["t2-inside", { trees: false }]]);', js.read_text()))
+
+
+def _ds_store_after_freeze(p):
+    (p.tiles / ".DS_Store").write_bytes(b"\0\0\0\1Bud1")
+
+
+def _ds_store_frozen_in(p):
+    (p.tiles / "map_files" / "13" / ".DS_Store").write_bytes(b"\0\0\0\1Bud1")
+    freeze_now(p.root)
+
+
+def _vips_note_frozen_in(p):
+    (p.tiles / "map_files" / "vips-properties.xml").write_text("<properties/>")
+    freeze_now(p.root)
+
+
+def _tile_missing_frozen_in(p):
+    (p.tiles / "map_files" / "13" / "3_3.webp").unlink()
+    freeze_now(p.root)
+
+
+def _tile_changed(p):
+    Image.new("RGB", (512, 512), (1, 2, 3)).save(p.tiles / "map_files" / "13" / "3_3.webp", lossless=True)
+
+
+def _mask_of_another_cut(p):
+    rewrite(p.overlay / "occlusion.json", lambda m: m.update(map_version="t2-inside"))
+
+
+def _mask_of_another_size(p):
+    rewrite(p.overlay / "occlusion.json", lambda m: m.update(width=m["width"] // 2))
+
+
+def _tree_mask(p):
+    js = p.viewer / "viewer.js"
+    js.write_text(CUTS_LINE.sub(f'const TRANSIT_CUTS = new Map([["{VERSION}", {{ trees: true }}]]);', js.read_text()))
+
+
+def _live_files_from_elsewhere(p):
+    js = p.viewer / "viewer.js"
+    text = js.read_text()
+    assert text.count('const feed = "../output/live/";') == 1
+    js.write_text(text.replace('const feed = "../output/live/";', 'const feed = "https://feed.example.org/live/";'))
+
+
+def _wildcard_routes(p):
+    (p.worker / "site-routes.json").write_text(json.dumps({"version": 1, "include": ["/*"], "exclude": []}))
+
+
+def _licence_without_notice(p):
+    text = (p.viewer / "LICENSE.txt").read_text()
+    (p.viewer / "LICENSE.txt").write_text(text.replace("The above copyright notice and this permission notice shall be included", "Notices may be left out"))
+
+
+def _tags_already(p):
+    f = p.viewer / "index.html"
+    f.write_text(f.read_text().replace("<title>", '<meta property="og:url" content="https://elsewhere.example/">\n<title>', 1))
+
+
+REFUSED = {
+    "a note on the cut": (lambda p: _edit_map(p, note="test drawing 4", label="Media Borough, Pennsylvania (test drawing 4)"), {}, "carries a note"),
+    "a preview by its stage": (lambda p: _edit_map(p, stage="render", preview=True), {}, "is a preview"),
+    "a cut that does not say it is finished": (lambda p: _edit_map(p, preview=None), {}, "is a preview"),
+    "another version's map.json under this name": (lambda p: _edit_map(p, version="t4-tracks"), {}, "says it is media/t4-tracks"),
+    "no build id for the tile addresses": (lambda p: _edit_map(p, build_id=None), {}, "has no build_id"),
+    "a map.json without the picture's size": (lambda p: _edit_map(p, width="8192"), {}, "does not give the picture's size"),
+    "not frozen": (lambda p: (p.root / "output" / AREA / f"FROZEN_{VERSION}.json").unlink(), {}, "is not frozen"),
+    "a tile changed since the freeze": (_tile_changed, {}, "has CHANGED since it was frozen"),
+    "map.json edited since the freeze": (lambda p: rewrite(p.tiles / "map.json", lambda m: m.update(built="2027-01-01")), {}, "has CHANGED since it was frozen"),
+    "a .DS_Store in the version folder, after the freeze": (_ds_store_after_freeze, {}, r"hidden files in the version's folder: .*tiles/v1/\.DS_Store"),
+    "a .DS_Store in the version folder, frozen in": (_ds_store_frozen_in, {}, r"hidden files in the version's folder: .*map_files/13/\.DS_Store"),
+    "a file no page asks for in the version folder": (_vips_note_frozen_in, {}, r"not asked for: map_files/vips-properties\.xml"),
+    "a tile missing": (_tile_missing_frozen_in, {}, r"missing: map_files/13/3_3\.webp"),
+    "the cut is not named for vehicles": (_not_named, {}, "do not name v1 among the cuts with vehicle files"),
+    "no masks for the cut": (lambda p: shutil.rmtree(p.overlay), {}, "the building masks of v1 are not built"),
+    "the masks of another cut": (_mask_of_another_cut, {}, "is not the mask of this cut"),
+    "masks of another size than the map": (_mask_of_another_size, {}, r"is not the mask of this cut: it says version v1, 4096 x 5120 px"),
+    "a tree mask, whose files this script does not know": (_tree_mask, {}, "says v1 has a tree mask"),
+    "pages that read the live files from elsewhere": (_live_files_from_elsewhere, {}, r"reads the live files from 'https://feed\.example\.org/live/'"),
+    "a mask tile missing": (lambda p: (p.overlay / "occlusion_files" / "12" / "0_0.png").unlink(), {}, "lacks 1 mask files"),
+    "a route without its file": (lambda p: (p.transit / tv.GTFS / "routes" / "MED.json").unlink(), {}, r"lacks v\d+/routes/MED\.json"),
+    "no routes for the timetable release the pages name": (lambda p: shutil.rmtree(p.transit / tv.GTFS), {}, "cannot be read as the routes of timetable release"),
+    "a file in viewer/ that is not on the list": (lambda p: (p.viewer / "notes.txt").write_text("to do"), {}, r"not on the list of what a site is given: notes\.txt"),
+    "a listed viewer file missing": (lambda p: (p.viewer / "inertia.js").unlink(), {}, r"lacks inertia\.js"),
+    "the licence copy without the permission notice": (_licence_without_notice, {}, "does not carry the original's copyright line and the permission notice"),
+    "a page that carries link-preview tags already": (_tags_already, {}, "carries such tags already"),
+    "the function is missing": (lambda p: (p.worker / "site-live.js").unlink(), {}, "the function that answers the two live addresses"),
+    "the function would run for every address": (_wildcard_routes, {}, "every other address must stay a free static file"),
+    "a version that is not the pages' default": (lambda p: shutil.copytree(p.tiles, p.tiles.with_name("t9")), {"version": "t9"}, "the pages open version v1"),
+    "an address that is not https": (lambda p: None, {"site": "http://map.example.org"}, "is not the address of a site"),
+    "an address with a path": (lambda p: None, {"site": "https://example.org/map"}, "is not the address of a site"),
+    "an address with a port": (lambda p: None, {"site": "https://map.example.org:8443"}, "is not the address of a site"),
+    "an address that is no host": (lambda p: None, {"site": "https://localhost"}, "is not the address of a site"),
+    "an address with a query": (lambda p: None, {"site": "https://map.example.org/?v=t4-tracks"}, "is not the address of a site"),
+    "an address with a fragment": (lambda p: None, {"site": "https://map.example.org/#map"}, "is not the address of a site"),
+    "an address with a name in front of the host": (lambda p: None, {"site": "https://somebody" + "@" + "map.example.org"}, "is not the address of a site"),
+}
+
+
+@pytest.mark.parametrize("case", REFUSED)
+def test_refusals(planted, tmp_path, case):
+    plant, options, why = REFUSED[case]
+    plant(planted)
+    out = tmp_path / "out" / "site"
+    out.parent.mkdir()
+    with pytest.raises(SystemExit, match=f"refused: .*{why}"):
+        run(planted, out, **options)
+    assert list(out.parent.iterdir()) == []            # nothing written: no folder, no half of one, no report
+
+
+def test_the_project_as_it_is_passes_every_one_of_those(project, tmp_path):
+    # ... so each refusal above is the planted cause's and nobody else's
+    assert run(project, tmp_path / "site")["ok"] is True
+
+
+def test_where_the_folder_may_be_made(project, tmp_path):
+    # Not in the repository (an upload tool run there finds the project's own files, .env among them), not
+    # where a folder is, not beside a .env
+    inside = REPO_ROOT / "output" / "site_from_a_test"
+    with pytest.raises(SystemExit, match="refused: .*lies in the repository"):
+        run(project, inside)
+    assert not inside.exists() and not inside.with_name(inside.name + ".check.json").exists()
+    with pytest.raises(SystemExit, match="refused: .*lies in the repository"):
+        run(project, REPO_ROOT.parent)
+    (tmp_path / "there").mkdir()
+    (tmp_path / "there" / "kept.txt").write_text("somebody's")
+    with pytest.raises(SystemExit, match="refused: .*exists"):
+        run(project, tmp_path / "there")
+    assert files_in(tmp_path / "there") == ["kept.txt"]
+    # ... nor beside any file an upload tool run there would read: secrets, or a configuration of its own
+    for i, name in enumerate((".env", ".dev.vars", "wrangler.toml", "wrangler.json", "wrangler.jsonc")):
+        beside = tmp_path / f"beside{i}"
+        beside.mkdir()
+        (beside / name).write_text("NOTHING=1\n")
+        with pytest.raises(SystemExit, match=rf"refused: .*holds a {re.escape(name)} file"):
+            run(project, beside / "site")
+        assert [q.name for q in beside.iterdir()] == [name]
+    with pytest.raises(SystemExit):                     # argparse: one of --out and --check
+        build.main(["--version", VERSION, "--site-url", SITE])
+
+
+def test_an_error_on_the_way_leaves_no_half_made_folder(project, tmp_path, monkeypatch):
+    # The folder is made under a name that says it is not ready; if the check itself fails (not a
+    # finding: an error), that folder is removed too, and there is no report to mistake for a verdict
+    def broken(folder, p):
+        assert folder.name.startswith("site.assembling-") and (folder / "viewer" / "index.html").is_file()
+        raise RuntimeError("the check fell over")
+
+    monkeypatch.setattr(build, "check", broken)
+    (tmp_path / "out").mkdir()
+    with pytest.raises(RuntimeError, match="fell over"):
+        run(project, tmp_path / "out" / "site")
+    assert list((tmp_path / "out").iterdir()) == []
+
+
+# --- what the check finds: faults planted in the sources ---------------------------------------------------
+
+def _author_word():
+    """A word of pyproject.toml's authors line, read here and never written here (as tests/test_viewer.py does)."""
+    authors = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["project"].get("authors", [])
+    words = [w for a in authors for w in (a.get("email"), a.get("name")) if w]
+    return words[0] if words else None
+
+
+def _png_with(path, **text):
+    info = PngInfo()
+    for key, value in text.items():
+        info.add_text(key, value)
+    with Image.open(path) as im:
+        im.load()
+        im.save(path, pnginfo=info)
+
+
+def _add_to_json(path, **more):
+    rewrite(path, lambda d: d.update(more))
+
+
+def _note_in_png(path, note):
+    """A PNG with a text chunk that holds `note`, put in by hand (after its first chunk)."""
+    path.write_bytes(_insert_png_chunk(path.read_bytes(), b"tEXt", b"Source\0" + note.encode()))
+
+
+AT = "@"                     # made-up addresses are put together here, so that this file holds none
+IN_SOURCES = {
+    "an e-mail address in a script": (lambda p: (p.viewer / "inertia.js").write_text((p.viewer / "inertia.js").read_text() + "// questions to somebody" + AT + "example.org\n"),
+                                      r"viewer/inertia\.js: holds an e-mail-like string"),
+    "an e-mail address in the function": (lambda p: (p.worker / "site-live.js").write_text(FUNCTION + "// somebody" + AT + "example.org\n"),
+                                          r"_worker\.js: holds an e-mail-like string"),
+    "a path on another disk in a JSON file": (lambda p: _add_to_json(p.overlay / "occlusion.json", made_from="/Volumes" + "/Work/masks"),
+                                              r"occlusion\.json: holds a home path or another local path"),
+    "this machine's own folder in a picture": (lambda p: _note_in_png(p.transit / "sprites.png", str(p.root / "sheets" / "sprites.psd")),
+                                               r"transit/sprites\.png: holds a path of this machine"),
+    "a home path in a picture": (lambda p: _note_in_png(p.overlay / "occlusion_files" / "13" / "7_5.png", "/Users" + "/nobody/Pictures/masks.psd"),
+                                 r"occlusion_files/13/7_5\.png: holds a home path"),
+    "an e-mail address in a JSON file": (lambda p: _add_to_json(p.transit / tv.GTFS / "routes.json", contact="somebody" + AT + "example.org"),
+                                         rf"output/{AREA}/transit/v\d+/routes\.json: holds an e-mail-like string"),
+    "a home path in a JSON file": (lambda p: _add_to_json(p.transit / "sprites.json", made_from="/Users/" + "nobody/sheets/sprites.psd"),
+                                   r"transit/sprites\.json: holds a home path or another local path"),
+    "a scratch path in a JSON file": (lambda p: _add_to_json(p.overlay / "occlusion.json", work="/private/" + "tmp/work/masks"),
+                                      r"occlusion\.json: holds a home path or another local path"),
+    "a session link in a route file": (lambda p: _add_to_json(p.transit / tv.GTFS / "routes" / "D1.json", made_in="https://claude" + ".ai/code/session_0123456789abcdefghij"),
+                                       r"routes/D1\.json: holds a session link"),
+    "a text chunk in the sprite sheet": (lambda p: _png_with(p.transit / "sprites.png", Software="a drawing program", Comment="made at home"),
+                                         r"transit/sprites\.png: a PNG chunk 'tEXt'"),
+    "a text chunk in a mask tile": (lambda p: _png_with(p.overlay / "occlusion_files" / "13" / "7_5.png", Author="somebody"),
+                                    r"occlusion_files/13/7_5\.png: a PNG chunk 'tEXt'"),
+    "a word the pages may not carry, in a script": (lambda p: (p.viewer / "inertia.js").write_text((p.viewer / "inertia.js").read_text() + "// kept in a bucket\n"),
+                                                    r"viewer/inertia\.js: has the word 'bucket'"),
+    "the other city's counter in a page": (lambda p: (p.viewer / "index.html").write_text((p.viewer / "index.html").read_text().replace("</body>", '<script data-goatcounter="x"></script>\n</body>')),
+                                           r"viewer/index\.html: has the word 'goatcounter'"),
+    "how the site is run, on the about page": (lambda p: (p.viewer / "about.html").write_text((p.viewer / "about.html").read_text().replace("<h2>Data sources</h2>", "<p>This site is hosted for free.</p>\n  <h2>Data sources</h2>")),
+                                               r"viewer/about\.html: says 'hosted'"),
+    "a page that asks for a file the site does not have": (lambda p: (p.viewer / "about.html").write_text((p.viewer / "about.html").read_text().replace('<script type="module" src="about.js">', '<img src="about-hero.webp" alt="">\n<script type="module" src="about.js">')),
+                                                           r"/viewer/about-hero\.webp: viewer/about\.html <img src> asks for it, and it is neither a file of the folder nor a live address"),
+    "a script that imports a module the site does not have": (lambda p: (p.viewer / "about.js").write_text('import { x } from "./helpers.js";\n' + (p.viewer / "about.js").read_text()),
+                                                               r"/viewer/helpers\.js: viewer/about\.js import asks for it"),
+}
+
+
+@pytest.mark.parametrize("case", IN_SOURCES)
+def test_a_fault_in_the_sources_is_found_and_no_folder_is_left(planted, tmp_path, case, capsys):
+    plant, finding = IN_SOURCES[case]
+    plant(planted)
+    out = tmp_path / "out" / "site"
+    out.parent.mkdir()
+    with pytest.raises(SystemExit, match="NOT OK: the folder was not kept"):
+        run(planted, out)
+    # Nothing that looks ready is left: the report alone, and it says what was found
+    assert [p.name for p in out.parent.iterdir()] == ["site.check.json"]
+    report = report_of(out)
+    assert report["ok"] is False and any(re.search(finding, f) for f in report["findings"]), report["findings"]
+    assert "FOUND" in capsys.readouterr().out
+
+
+def test_the_authors_name_or_address_is_found_and_not_repeated(planted, tmp_path, capsys):
+    word = _author_word()
+    if not word:
+        pytest.skip("pyproject.toml names no author")
+    _add_to_json(planted.transit / tv.GTFS / "routes.json", drawn_by=word)
+    out = tmp_path / "site"
+    with pytest.raises(SystemExit, match="NOT OK"):
+        run(planted, out)
+    report = report_of(out)
+    assert any(re.fullmatch(rf"output/{AREA}/transit/v\d+/routes\.json: names the project's author \(a word of pyproject.toml's authors line\)", f)
+               for f in report["findings"])
+    # The finding says where, never what: neither the report nor what is printed repeats the word
+    assert word.lower() not in json.dumps(report).lower() and word.lower() not in capsys.readouterr().out.lower()
+
+
+# Made-up paths of other machines and other disks, each a top folder and what follows, put together here
+OTHER_MACHINES = [("~", "work/masks"), ("/Volumes", "Work/masks"), ("/opt", "build/masks"), ("/usr", "local/share/masks"),
+                  ("/var", "tmp/masks"), ("/Applications", "Tool.app/x"), ("/Library", "Caches/x"), ("/System", "Volumes/Data/x"),
+                  ("/root", "x"), ("/mnt", "disk/x"), ("/media", "somebody/DISK/x"), ("/srv", "x"), ("/etc", "x.conf"),
+                  ("/runs", "lora/a_style_file/x.safetensors"), ("/workspace", "x"), ("/data", "x"), ("/app", "x"),
+                  ("/home", "somebody/x"), ("/Users", "somebody/x"), ("/private", "tmp/x"), ("/private", "var/x"), ("/tmp", "x"),
+                  ("C:\\Users", "somebody\\x"), ("file://", "/x/y")]
+
+
+@pytest.mark.parametrize("top, rest", OTHER_MACHINES)
+def test_a_path_of_a_machine_is_told_by_its_shape_wherever_a_text_names_it(top, rest):
+    # "No absolute local path in any text file": not only this machine's home and scratch folders, whose
+    # shapes the check knew, but another disk, another machine, a container, and a home written as ~/
+    path = top + ("\\" if "\\" in top else "/") + rest if top != "file://" else top + rest
+    for text in (f'{{"source": "{path}"}}', f"made from {path}", f"// see {path}\n", f"({path})", f"x={path}", f"<p>{path}</p>",
+                 f"`{path}`", f"a,{path}", f"[{path}]", path):
+        assert build.local_path(text), text
+
+
+def test_the_sites_own_addresses_are_not_taken_for_paths_of_a_machine(assembled):
+    # The site's addresses begin with a slash too, and its map is called "media", which is also a folder
+    # at the top of a Linux disk. None of them is a finding; nor is a path under a host or a relative one
+    for text in (f"../output/{AREA}/tiles/{VERSION}/", f"/output/{AREA}/tiles/{VERSION}/map_files/*", "/viewer/*", '<a href="/viewer/">',
+                 f'"map": "output/{AREA}/tiles/{VERSION}/"', "https://map.example.org/media/x", "https://example.org/usr/share/x",
+                 "../x/tmp/y", "a/opt/b", "output/media/transit/", "x.y~/a", "and/or", "</var>", "/output/live/vehicles.json"):
+        assert not build.local_path(text), text
+    # ... and no text file of an assembled site has one (the report: no finding)
+    assert AREA == "media" and assembled.report["findings"] == []
+    texts = [f for f in files_in(assembled.out) if f.rsplit(".", 1)[-1] in ("html", "js", "css", "json", "txt", "dzi") or f.startswith("_")]
+    assert len(texts) == assembled.report["looked_at"]["text files read"] > 30
+    assert not [f for f in texts if build.local_path((assembled.out / f).read_text())]
+
+
+def test_a_site_whose_own_address_holds_a_word_of_the_authors_line_is_assembled_and_the_word_is_found_anywhere_else(planted, tmp_path, capsys):
+    # The owner chooses the site's address, and it may hold the owner's name. The script writes that address
+    # into three files (the two pages' tags, the front door), where the search for the words of the authors
+    # line found it and removed the folder: no site could be made for such an address. The address itself is
+    # let through, as an address and nowhere else; the same word in any other place is still a finding
+    whole, parts = build.author_words()
+    labels = sorted(w for w in whole | parts if re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?", w))
+    if not labels:
+        pytest.skip("no word of pyproject.toml's authors line fits into a host name")
+    written = ["index.html", "viewer/about.html", "viewer/index.html"]
+    for i, word in enumerate(labels):
+        site = f"https://maps.{word}.example"
+        out = tmp_path / f"site{i}"
+        report = run(planted, out, site=site)
+        assert report["ok"] is True and report["findings"] == [], f"word {i + 1} of the authors line in the site's address"
+        holding = sorted(f for f in report["files"] if f.rsplit(".", 1)[-1] in ("html", "js", "css", "json", "txt")
+                         and word in (out / f).read_text().lower())
+        assert holding == written, f"word {i + 1}: the address is in the three files this script writes it into, and nowhere else"
+        assert f'<link rel="canonical" href="{site}/viewer/about">' in (out / "viewer" / "about.html").read_text()
+    capsys.readouterr()
+    # The same address, and the word once more: in a data file; in a page as a bare host, as a longer host
+    # that begins like the site's, and as a word
+    site = f"https://maps.{labels[0]}.example"
+    about = planted.viewer / "about.html"
+    kept = about.read_text()
+    cases = {
+        "a data file": (lambda: _add_to_json(planted.transit / "sprites.json", drawn_by=labels[0]), rf"output/{AREA}/transit/sprites\.json"),
+        "a bare host in a page": (lambda: about.write_text(kept.replace("</body>", f"<!-- maps.{labels[0]}.example -->\n</body>")), r"viewer/about\.html"),
+        "a longer host in a page": (lambda: about.write_text(kept.replace("</body>", f"<!-- {site}.org/x -->\n</body>")), r"viewer/about\.html"),
+        "a word in a page": (lambda: about.write_text(kept.replace("</body>", f"<!-- made by {labels[0]} -->\n</body>")), r"viewer/about\.html"),
+    }
+    sprites = (planted.transit / "sprites.json").read_text()
+    for j, (name, (plant, where)) in enumerate(cases.items()):
+        about.write_text(kept)
+        (planted.transit / "sprites.json").write_text(sprites)
+        plant()
+        out = tmp_path / f"again{j}"
+        with pytest.raises(SystemExit, match="NOT OK"):
+            run(planted, out, site=site)
+        found = [f for f in report_of(out)["findings"] if "names the project's author" in f]
+        assert len(found) == 1 and re.match(where + ": names the project's author", found[0]), name
+        assert not out.exists()
+    # Neither a finding nor what is printed repeats the word (the report's own "site_url" is the address)
+    assert labels[0] not in "".join(report_of(out)["findings"]) and "FOUND" in capsys.readouterr().out
+
+
+def test_the_hosts_limits_are_checked(project, tmp_path, monkeypatch):
+    # 20,000 files a site and 25 MiB a file: this site is far inside both, so the limits are lowered here
+    assert (build.MAX_FILES, build.MAX_FILE_BYTES) == (20_000, 25 * 1024 * 1024)
+    monkeypatch.setattr(build, "MAX_FILES", 400)
+    monkeypatch.setattr(build, "MAX_FILE_BYTES", 300_000)
+    with pytest.raises(SystemExit, match="NOT OK"):
+        run(project, tmp_path / "site")
+    found = report_of(tmp_path / "site")["findings"]
+    assert any(re.fullmatch(r"4\d\d files: the host takes 400 a site", f) for f in found), found
+    assert [f for f in found if "over the host's 300,000 a file" in f] == [
+        "viewer/vendor/openseadragon.min.js: 352,735 bytes, over the host's 300,000 a file"]
+
+
+# --- what the check finds: faults planted in an assembled folder (--check) ------------------------------
+
+def _jpeg_with_comment(path):
+    data = path.read_bytes()
+    note = b"taken at home"
+    path.write_bytes(data[:2] + b"\xff\xfe" + struct.pack(">H", len(note) + 2) + note + data[2:])
+
+
+def _swap_tile(site):
+    Image.new("RGB", (512, 512), (9, 9, 9)).save(site / "output" / AREA / "tiles" / VERSION / "map_files" / "13" / "0_0.webp", lossless=True)
+
+
+def _second_cut(site):
+    shutil.copytree(site / "output" / AREA / "tiles" / VERSION, site / "output" / AREA / "tiles" / "t4-tracks")
+
+
+def _add_json(path, **more):
+    rewrite(path, lambda d: d.update(more))
+
+
+IN_FOLDER = {
+    "a .DS_Store": (lambda s: (s / "viewer" / ".DS_Store").write_bytes(b"\0\0\0\1Bud1"), [r"viewer/\.DS_Store: a hidden file"]),
+    "a second cut": (_second_cut, [rf"output/{AREA}/tiles/t4-tracks/map\.json: another cut or another map"]),
+    "a stale live file": (lambda s: ((s / "output" / "live").mkdir(), (s / "output" / "live" / "vehicles.json").write_text(json.dumps(tv.feed(age=7200)))),
+                          [r"output/live/vehicles\.json: a live file\. The site's function answers that address"]),
+    "an e-mail address in a JSON file": (lambda s: _add_json(s / "output" / AREA / "transit" / "sprites.json", contact="somebody" + AT + "example.org"),
+                                         [r"transit/sprites\.json: holds an e-mail-like string", r"transit/sprites\.json: not the bytes it should have \(its source in the project differs\)"]),
+    "a picture with a comment": (lambda s: _jpeg_with_comment(s / "viewer" / "og-image.jpg"),
+                                 [r"viewer/og-image\.jpg: a JPEG comment \(13 bytes\)", r"viewer/og-image\.jpg: not the bytes it should have \(what this script writes differs\)"]),
+    "a picture with a text chunk": (lambda s: _png_with(s / "viewer" / "apple-touch-icon.png", Location="39.9, -75.4"),
+                                    [r"viewer/apple-touch-icon\.png: a PNG chunk 'tEXt'"]),
+    "a tile that is not the frozen one": (_swap_tile, [r"map_files/13/0_0\.webp: not the bytes it should have", r"tiles/v1/: the copy hashes to \w+, the frozen manifest says \w+"]),
+    "a page edited by hand": (lambda s: (s / "viewer" / "about.html").write_text((s / "viewer" / "about.html").read_text().replace("Everybody", "Nobody")),
+                              [r"viewer/about\.html: not the bytes it should have \(what this script writes differs\)"]),
+    "a file missing": (lambda s: (s / "viewer" / "live.css").unlink(), [r"viewer/live\.css: missing", r"/viewer/live\.css: the map page's scripts asks for it"]),
+    "a file that is not on the list": (lambda s: (s / "notes.txt").write_text("to do"), [r"notes\.txt: not on the list of the site's files"]),
+    "an empty folder of live files": (lambda s: (s / "output" / "live").mkdir(), [r"output/live/: a folder the site does not have"]),
+    "a link out of the folder": (lambda s: (s / "viewer" / "more").symlink_to(REPO_ROOT / "tests" / "fixtures", target_is_directory=True),
+                                 [r"viewer/more: a link, not a file"]),
+    "the function swapped for another": (lambda s: (s / "_worker.js").write_text("export default {};\n"), [r"_worker\.js: not the bytes it should have"]),
+    "the function made to run for every address": (lambda s: (s / "_routes.json").write_text(json.dumps({"version": 1, "include": ["/*"], "exclude": []})),
+                                                   [r"_routes\.json: the function would run for \['/\*'\], not for exactly the two live addresses"]),
+    "tiles no longer kept for a year": (lambda s: (s / "_headers").write_text((s / "_headers").read_text().replace("map_files/*", "map_files/13/*")),
+                                        [r"_headers: /output/media/tiles/v1/map_files/12/0_0\.webp would be sent with Cache-Control of the host default: a tile is kept for a year"]),
+    "a page kept for a year": (lambda s: (s / "_headers").write_text((s / "_headers").read_text().replace("/viewer/*\n  Cache-Control: public, max-age=300", "/viewer/*\n  Cache-Control: public, max-age=31536000, immutable")),
+                               [r"_headers: /viewer/ would be sent with Cache-Control public, max-age=31536000, immutable: only tiles are kept for a year"]),
+    "two lifetimes for one path": (lambda s: (s / "_headers").write_text((s / "_headers").read_text() + "\n/*\n  Cache-Control: no-store\n"),
+                                   [r"_headers: /viewer/ gets Cache-Control from 2 rules"]),
+    "mask tiles kept for a year": (lambda s: (s / "_headers").write_text((s / "_headers").read_text().replace("occlusion_files/*\n  Cache-Control: public, max-age=86400", "occlusion_files/*\n  Cache-Control: public, max-age=31536000, immutable")),
+                                   [r"_headers: /output/media/overlays/v1/occlusion_files/12/0_0\.png would be sent with Cache-Control public, max-age=31536000, immutable: only tiles are kept for a year"]),
+    "mask tiles asked about every time": (lambda s: (s / "_headers").write_text((s / "_headers").read_text().replace("occlusion_files/*\n  Cache-Control: public, max-age=86400", "occlusion_files/*\n  Cache-Control: no-cache")),
+                                          [r"_headers: /output/media/overlays/v1/occlusion_files/12/0_0\.png would be sent with Cache-Control no-cache: a mask tile, whose address carries no stamp, is sent with public, max-age=86400"]),
+    "a header rule for a path the site does not have": (lambda s: (s / "_headers").write_text((s / "_headers").read_text() + "\n/output/media/tiles/v2/*\n  Cache-Control: public, max-age=300\n"),
+                                                        [r"_headers: the rule for /output/media/tiles/v2/\* applies to no file of the folder"]),
+    "a file that is neither text nor a picture": (lambda s: (s / "viewer" / "notes.pdf").write_bytes(b"%PDF-1.4 notes"),
+                                                  [r"viewer/notes\.pdf: neither a text file nor a picture this check can read", r"viewer/notes\.pdf: not on the list of the site's files"]),
+}
+
+
+@pytest.mark.parametrize("case", IN_FOLDER)
+def test_a_fault_in_an_assembled_folder_is_found_by_the_check_alone(assembled, site_copy, case):
+    plant, findings = IN_FOLDER[case]
+    plant(site_copy)
+    before = sorted(str(p) for p in site_copy.rglob("*"))
+    with pytest.raises(SystemExit, match="NOT OK: do not upload this folder"):
+        run(assembled.project, site_copy, check=True)
+    report = report_of(site_copy)
+    assert report["ok"] is False
+    for finding in findings:
+        assert any(re.search(finding, f) for f in report["findings"]), (finding, report["findings"])
+    # --check reads: the folder is somebody's, and is left as it was found
+    assert sorted(str(p) for p in site_copy.rglob("*")) == before
+
+
+def test_the_check_alone_passes_the_folder_the_script_made(assembled, site_copy):
+    report = run(assembled.project, site_copy, check=True)
+    assert report["ok"] is True and report["findings"] == [] and report["files"] == assembled.report["files"]
+    # ... and against other options it is not the folder it should be: another address, other tags
+    with pytest.raises(SystemExit, match="NOT OK"):
+        run(assembled.project, site_copy, check=True, site="https://other.example.org")
+    assert sorted(f.split(":")[0] for f in report_of(site_copy)["findings"]) == ["index.html", "viewer/about.html", "viewer/index.html"]
+
+
+# --- hidden data in pictures, format by format --------------------------------------------------------------
+
+def _bytes(im, fmt, **options):
+    buf = io.BytesIO()
+    im.save(buf, format=fmt, **options)
+    return buf.getvalue()
+
+
+def _png_chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def _insert_png_chunk(png, kind, data):
+    return png[:33] + _png_chunk(kind, data) + png[33:]            # after IHDR (8 + 25 bytes)
+
+
+def _riff(webp, kind, data):
+    """A WebP with one more chunk at its end, its length written anew."""
+    body = webp[12:] + kind + struct.pack("<I", len(data)) + data + (b"\0" if len(data) & 1 else b"")
+    return b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + body
+
+
+def test_hidden_data_is_found_in_each_kind_of_picture():
+    im = Image.fromarray(np.arange(64 * 64 * 3, dtype=np.uint8).reshape(64, 64, 3))
+    exif = Image.Exif()
+    exif[0x010F] = "A camera maker"
+    exif[0x8825] = {1: "N", 2: (39.0, 55.0, 0.0)}                  # a place
+    png, jpeg, webp = _bytes(im, "PNG"), _bytes(im, "JPEG", quality=90), _bytes(im, "WEBP", lossless=True)
+    ico = _bytes(im.resize((32, 32)).convert("RGBA"), "ICO", sizes=[(16, 16), (32, 32)])
+    clean = {"png": png, "jpeg": jpeg, "progressive jpeg": _bytes(im, "JPEG", quality=90, progressive=True, optimize=True),
+             "webp": webp, "lossy webp": _bytes(im, "WEBP", quality=80), "webp with alpha": _bytes(im.convert("RGBA"), "WEBP", lossless=True),
+             "1-bit png": _bytes(im.convert("1"), "PNG"), "palette png": _bytes(im.convert("P"), "PNG"), "ico": ico}
+    for name, data in clean.items():
+        assert build.hidden_data(data) == [], name
+
+    info = PngInfo()
+    info.add_text("Author", "somebody")
+    info.add_itxt("Description", "a long description", zip=True)
+    info.add_text("Comment", "x" * 2000, zip=True)
+    profile = b"\0" * 128                                          # a stand-in for a colour profile's bytes
+    faults = {
+        "png tEXt, iTXt, zTXt": (_bytes(im, "PNG", pnginfo=info), ["a PNG chunk 'tEXt'", "a PNG chunk 'iTXt'", "a PNG chunk 'zTXt'"]),
+        "png eXIf": (_bytes(im, "PNG", exif=exif), ["a PNG chunk 'eXIf'"]),
+        "png iCCP": (_bytes(im, "PNG", icc_profile=profile), ["a PNG chunk 'iCCP'"]),
+        "png tIME": (_insert_png_chunk(png, b"tIME", b"\x07\xea\x0b\x1a\x0f\x00\x00"), ["a PNG chunk 'tIME' (7 bytes)"]),
+        "png private chunk": (_insert_png_chunk(png, b"prVt", b"anything"), ["a PNG chunk 'prVt' (8 bytes)"]),
+        "png with bytes after its end": (png + b"a note behind the picture", ["25 bytes after the end of the PNG"]),
+        "png cut short": (png[:-12], ["a PNG that does not end with IEND"]),
+        "jpeg EXIF": (_bytes(im, "JPEG", exif=exif), ["a JPEG APP1 segment ('Exif'"]),
+        "jpeg XMP": (jpeg[:2] + b"\xff\xe1" + struct.pack(">H", 2 + 29 + 9) + b"http://ns.adobe.com/xap/1.0/\0" + b"<x:xmp/>\n" + jpeg[2:],
+                     ["a JPEG APP1 segment ('http://ns.ad'"]),
+        "jpeg colour profile": (_bytes(im, "JPEG", icc_profile=profile), ["a JPEG APP2 segment ('ICC_PROFILE'"]),
+        "jpeg comment": (jpeg[:2] + b"\xff\xfe" + struct.pack(">H", 7) + b"hello" + jpeg[2:], ["a JPEG comment (5 bytes)"]),
+        "jpeg with bytes after its end": (jpeg + b"PK\x03\x04 an archive behind the picture", ["bytes after the end of the JPEG"]),
+        "jpeg cut short": (jpeg[:-2], ["a JPEG that does not end with its end mark"]),
+        "webp EXIF": (_bytes(im, "WEBP", lossless=True, exif=exif), ["a WebP chunk 'EXIF'", "a WebP header that announces a colour profile, EXIF or XMP"]),
+        "webp XMP": (_bytes(im, "WEBP", lossless=True, xmp=b"<x:xmp/>"), ["a WebP chunk 'XMP '"]),
+        "webp colour profile": (_bytes(im, "WEBP", lossless=True, icc_profile=profile), ["a WebP chunk 'ICCP'"]),
+        "webp with an unknown chunk": (_riff(webp, b"NOTE", b"made at home"), ["a WebP chunk 'NOTE' (12 bytes)"]),
+        "webp with bytes after its end": (webp + b"more", ["a WebP whose length is not the one its header gives"]),
+        "ico with bytes after its last picture": (ico + b"more", ["4 bytes after the icon's last picture"]),
+        "not a picture": (b"<svg xmlns='http://www.w3.org/2000/svg'/>", ["not a PNG, JPEG, WebP or icon file by its first bytes"]),
+        "a picture's first bytes and no more": (b"\x89PNG\r\n\x1a\n\0\0", ["a PNG that does not end with IEND"]),
+    }
+    for name, (data, expected) in faults.items():
+        found = build.hidden_data(data)
+        for want in expected:
+            assert any(want in f for f in found), (name, want, found)
+    # An icon whose PNG picture carries a text chunk: read through to the picture inside
+    inner = _bytes(im.resize((16, 16)).convert("RGBA"), "PNG", pnginfo=info)
+    icon = struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", 16, 16, 0, 0, 1, 32, len(inner), 22) + inner
+    assert build.hidden_data(icon)[0].startswith("a PNG chunk 'tEXt'")
+    # What Pillow itself reads of the made pictures agrees, where it reads the kind at all
+    assert Image.open(io.BytesIO(faults["jpeg EXIF"][0])).getexif()[0x010F] == "A camera maker"
+    assert Image.open(io.BytesIO(faults["png tEXt, iTXt, zTXt"][0])).text["Author"] == "somebody"
+
+
+def test_every_picture_of_an_assembled_site_is_read_and_carries_pixels_only(assembled):
+    out = assembled.out
+    pictures = [p for p in out.rglob("*") if p.suffix in {".webp", ".png", ".jpg", ".ico"}]
+    assert len(pictures) == assembled.report["looked_at"]["pictures"]["checked"] == 226 + 212 + 1 + 3
+    for p in pictures:
+        assert build.hidden_data(p.read_bytes()) == [], p
+        with Image.open(p) as im:                       # and by the image library's own reading
+            assert not getattr(im, "text", None) and not im.getexif() and "icc_profile" not in im.info, p
+
+
+# --- the link-preview tags, from --site-url ---------------------------------------------------------------------
+
+def head_tags(html):
+    return re.findall(r'<(?:link rel="canonical"|meta (?:property="og:[a-z:_]+"|name="twitter:[a-z]+"))[^>]*>', html)
+
+
+def test_link_preview_tags_carry_the_addresses_the_host_serves(assembled, project, tmp_path):
+    out = assembled.out
+    alt = images.SOCIAL_ALT
+    expected = {
+        # The host sends /viewer/index.html on to /viewer/ and /viewer/about.html on to /viewer/about:
+        # those are the pages' addresses, and the ones the tags carry
+        "index.html": f"{SITE}/viewer/",
+        "about.html": f"{SITE}/viewer/about",
+    }
+    for page, address in expected.items():
+        html = (out / "viewer" / page).read_text()
+        made = [f'<link rel="canonical" href="{address}">',
+                f'<meta property="og:url" content="{address}">',
+                f'<meta property="og:image" content="{SITE}/viewer/og-image.jpg">',
+                '<meta property="og:image:type" content="image/jpeg">',
+                '<meta property="og:image:width" content="1200">',
+                '<meta property="og:image:height" content="630">',
+                f'<meta property="og:image:alt" content="{alt}">',
+                '<meta name="twitter:card" content="summary_large_image">']
+        own = [t for t in head_tags((VIEWER / page).read_text())]
+        assert [t for t in head_tags(html) if t not in own] == made and len(own) == 4, page      # og:type, site_name, title, description
+        # They lie in the head, straight after the page's own comment, and the page is otherwise the repository's
+        block = "".join(line + "\n" for line in made)
+        assert html.index("<!-- Link previews:") < html.index(block) < html.index("</head>")
+        assert html.replace(block, "") == (project.viewer / page).read_text()
+        assert re.search(r"<!-- Link previews:[^>]*-->\n" + re.escape(made[0]), html)
+    # What og:image names is a file of the site, of the size the tags give, and a JPEG
+    with Image.open(out / "viewer" / "og-image.jpg") as card:
+        assert (card.format, card.size) == ("JPEG", (1200, 630))
+    assert "Media Borough, Pennsylvania" in alt and len(alt) < 200
+    # Another address, other tags; and the repository's pages carry none (tests/test_viewer.py holds that)
+    other = tmp_path / "site"
+    run(project, other, site="https://media-map.pages.dev/")
+    html = (other / "viewer" / "about.html").read_text()
+    assert '<link rel="canonical" href="https://media-map.pages.dev/viewer/about">' in html and SITE not in html
+    for page in expected:
+        assert not [t for t in head_tags((VIEWER / page).read_text()) if "og:url" in t or "og:image" in t or "twitter:" in t or "canonical" in t]
+
+
+def test_the_address_is_written_as_text_into_the_tags():
+    # --site-url is a host and nothing else (test_refusals); what the tags carry of the alt text is escaped
+    page = '<head>\n<!-- Link previews: here -->\n</head>'
+    made = build.with_link_tags(page, "index.html", "https://map.example.org", 'A "quoted" <map> & more')
+    assert 'content="A &quot;quoted&quot; &lt;map&gt; &amp; more"' in made
+    for bad in ("<head></head>", page + page, page.replace("</head>", '<meta property="og:image" content="x">\n</head>')):
+        with pytest.raises(SystemExit, match="refused"):
+            build.with_link_tags(bad, "index.html", "https://map.example.org", "alt")
+
+
+# --- the host's files ------------------------------------------------------------------------------------------
+
+def test_the_hosts_files(assembled, project, tmp_path):
+    out = assembled.out
+    rules = dict(build.header_rules((out / "_headers").read_text()))
+    year, day = ["Cache-Control: public, max-age=31536000, immutable"], ["Cache-Control: public, max-age=86400"]
+    assert rules[f"/output/{AREA}/tiles/{VERSION}/map_files/*"] == year
+    # Mask tiles: a day, not a year. Their addresses carry no build stamp (the page asks for them by level,
+    # column and row alone), the masks are not part of the freeze, and the mask builder replaces an overlay
+    # that is there: kept for a year, masks built again under the version's name would not reach a returning
+    # visitor. The day the page stamps these addresses, the first line here fails, and a year is right
+    asks = re.findall(r"`\$\{overlayBase\}occlusion_files/[^`]*`", (VIEWER / "transit.js").read_text())
+    assert asks == ["`${overlayBase}occlusion_files/${level}/${x}_${y}.png`"], "the mask tiles' address as the page asks for it"
+    assert rules[f"/output/{AREA}/overlays/{VERSION}/occlusion_files/*"] == day and build.MASKS == "public, max-age=86400"
+    assert rules[f"/output/{AREA}/tiles/{VERSION}/map.json"] == ["Cache-Control: public, max-age=300"]
+    assert rules[f"/output/{AREA}/tiles/{VERSION}/map.dzi"] == ["Cache-Control: public, max-age=300", "Content-Type: application/xml"]
+    assert rules[f"/output/{AREA}/overlays/{VERSION}/occlusion.json"] == ["Cache-Control: public, max-age=300"]
+    assert rules[f"/output/{AREA}/transit/*"] == ["Cache-Control: public, max-age=3600"]
+    assert rules["/viewer/*"] == ["Cache-Control: public, max-age=300"]
+    # Not indexed unless told: every answer says so, and robots are asked to stay out
+    assert rules["/*"] == ["Referrer-Policy: no-referrer", "X-Robots-Tag: noindex"] and len(rules) == 8
+    assert (out / "robots.txt").read_text() == "User-agent: *\nDisallow: /\n"
+    # No rule for the two live addresses (the function sets its own headers; a rule would do nothing), and
+    # no path is given a lifetime twice: what each file of the folder would be sent with
+    assert not [r for r in rules if "/live" in r]
+    sent = {}
+    for rel in files_in(out):
+        values = [h for pattern, hs in rules.items() if build.rule_matches(pattern, SITE, "/" + rel) for h in hs if h.startswith("Cache-Control")]
+        assert len(values) <= 1, rel
+        sent.setdefault(values[0] if values else None, []).append(rel)
+    assert all("/map_files/" in f for f in sent[year[0]]) and len(sent[year[0]]) == 226
+    assert all("/occlusion_files/" in f for f in sent[day[0]]) and len(sent[day[0]]) == 212
+    assert sorted(sent[None]) == ["404.html", "LICENSE.txt", "_headers", "_redirects", "_routes.json", "_worker.js", "index.html", "robots.txt"]
+    # The front door: the host's redirect rule, the same in a page for a server that reads no such rule; an
+    # address that is no file gets a page of its own, which the host sends with status 404
+    assert (out / "_redirects").read_text() == "/ /viewer/ 302\n/viewer /viewer/ 302\n"
+    door = (out / "index.html").read_text()
+    assert '<meta http-equiv="refresh" content="0; url=viewer/">' in door and '<a href="viewer/">' in door and "<script" not in door
+    assert f'<link rel="canonical" href="{SITE}/viewer/">' in door
+    lost = (out / "404.html").read_text()
+    assert '<a href="/viewer/">' in lost and '<meta name="robots" content="noindex">' in lost and "<script" not in lost
+    # The function runs for the two live addresses and no other, as its own routes file says
+    assert json.loads((out / "_routes.json").read_text()) == {"version": 1, "include": LIVE, "exclude": []}
+    assert (out / "_worker.js").read_text() == FUNCTION
+
+    # --index: robots may come in, all but the two live addresses; only the host's own name for the project
+    # still says noindex, so that one address is indexed and not two
+    indexed = tmp_path / "indexed"
+    report = run(project, indexed, extra=["--index"])
+    assert report["ok"] and report["indexed"] is True
+    rules = dict(build.header_rules((indexed / "_headers").read_text()))
+    assert rules["/*"] == ["Referrer-Policy: no-referrer"] and rules["https://:project.pages.dev/*"] == ["X-Robots-Tag: noindex"]
+    assert (indexed / "robots.txt").read_text() == "User-agent: *\nAllow: /\nDisallow: /output/live/vehicles.json\nDisallow: /output/live/weather.json\n"
+    assert build.rule_matches("https://:project.pages.dev/*", "https://media-map.pages.dev", "/viewer/")
+    assert not build.rule_matches("https://:project.pages.dev/*", SITE, "/viewer/")
+    assert not build.rule_matches("https://:project.pages.dev/*", "https://abc123.media-map.pages.dev", "/viewer/")
+    # ... and where that name IS the site's address, nothing says noindex
+    plain = tmp_path / "plain"
+    run(project, plain, site="https://media-map.pages.dev", extra=["--index"])
+    assert "noindex" not in (plain / "_headers").read_text()
+    # --no-index is the default, said aloud
+    again = tmp_path / "again"
+    run(project, again, extra=["--no-index"])
+    assert (again / "_headers").read_bytes() == (out / "_headers").read_bytes()
+
+
+def test_what_is_printed_next_is_the_hosts_upload_command_and_the_owners_part(project, tmp_path, capsys):
+    out = tmp_path / "site"
+    run(project, out)
+    said = capsys.readouterr().out
+    assert said.startswith("OK: 4") and f"-> {out}" in said and f"report: {out}.check.json" in said
+    assert f"  cd {out.parent}\n" in said
+    assert "npx wrangler pages project create <PROJECT> --production-branch main" in said
+    assert "npx wrangler pages deploy site --project-name <PROJECT> --branch main --no-bundle" in said
+    for part in ("this script uploaded nothing", "npx wrangler login", "npx wrangler whoami", "Custom domains > Set up a domain: map.example.org",
+                 "a CNAME record for map.example.org that points to the project's pages.dev\n     address as the dashboard shows it",
+                 "do not take up any offer it prints to go on without a login", f"--check {out}"):
+        assert part in said, part
+    # The CNAME's target is not written out as the project's name: the host may have added characters to it
+    assert "<PROJECT>.pages.dev\n" not in said and "points to <PROJECT>" not in said
+    # What is up stays up: an upload has an address of its own until it is deleted, so a mended folder does
+    # not take an earlier upload down; the host's two commands that do are printed
+    for part in ("WHAT IS UP STAYS UP", "<hash>.<PROJECT>.pages.dev", "Uploading a mended folder does NOT take an earlier\n  upload down",
+                 "the latest upload of a branch cannot be deleted", "  npx wrangler pages deployment list --project-name <PROJECT>\n",
+                 "  npx wrangler pages deployment delete <DEPLOYMENT_ID> --project-name <PROJECT>\n",
+                 "the project's own\n  pages.dev address stays reachable beside a subdomain"):
+        assert part in said, part
+    # The project's name is the owner's to choose, and is public: one that names the map and no person
+    assert "(<PROJECT>: a name that names the map and no person or account. It is public" in said
+    # A site put together from other folders than the repository's says so, folder by folder
+    for name, folder in (("output", project.root / "output"), ("viewer", project.viewer), ("function", project.worker)):
+        assert f"  NOT THE REPOSITORY'S: {name} was taken from {folder}: a trial, not the site to publish\n" in said
+    # Where the site's address is the host's own name for the project, there is no domain to set up
+    run(project, tmp_path / "plain", site="https://media-map.pages.dev")
+    said = capsys.readouterr().out
+    assert "npx wrangler pages deploy plain --project-name media-map --branch main --no-bundle" in said and "CNAME" not in said
+    assert "npx wrangler pages deployment delete <DEPLOYMENT_ID> --project-name media-map\n" in said and "<PROJECT>" not in said
+
+
+def test_the_word_lists_are_the_page_tests_own():
+    assert build.FORBIDDEN_IN_PAGES == tv.GONE_FROM_PAGES and build.NOT_ON_ABOUT_PAGE == tv.NOT_ON_ABOUT_PAGE
+
+
+def test_the_repositorys_own_function_is_what_a_site_takes():
+    # The stand-in above is this file's; the real function and its routes file are the round's other
+    # builder's (tests/test_site_live.py). The script takes them from worker/ under these two names, and
+    # refuses a routes file that runs the function for anything but the two addresses the pages ask
+    assert (REPO_ROOT / "worker" / "site-live.js").is_file()
+    routes = json.loads((REPO_ROOT / "worker" / "site-routes.json").read_text())
+    assert routes == {"version": 1, "include": LIVE, "exclude": []}
+    assert build.page_facts(VIEWER)["live"] == LIVE and build.HOST_FUNCTION == (("site-live.js", "_worker.js"), ("site-routes.json", "_routes.json"))
+    # The pages ask for the two under the folder the script knows
+    assert '    const feed = "../output/live/";' in (VIEWER / "viewer.js").read_text()
+
+
+# --- the site images: scripts/34_site_images.py --------------------------------------------------------------------
+
+def stitched(tiles_dir, meta):
+    """The whole picture of a cut, put together from its finest tiles by a reader of this file's own."""
+    full = Image.new("RGB", (meta["width"], meta["height"]))
+    top = max(int(p.name) for p in (tiles_dir / "map_files").iterdir() if p.name.isdigit())
+    o = meta.get("overlap", 0)
+    for f in (tiles_dir / "map_files" / str(top)).glob("*.webp"):
+        tx, ty = (int(v) for v in f.stem.split("_"))
+        with Image.open(f) as t:
+            full.paste(t.convert("RGB"), (tx * 512 - (o if tx else 0), ty * 512 - (o if ty else 0)))
+    return full
+
+
+def test_site_images_are_crops_of_the_published_cut_at_the_fits_pixel(assembled, project):
+    out = assembled.out
+    meta = json.loads((project.tiles / "map.json").read_text())
+    full = stitched(project.tiles, meta)
+    # Where the crops are: lon/lat of a ground point, through the cut's own fit; the projection itself
+    # (not the fit) puts that point on the same pixel
+    cut = images.Cut(project.tiles)
+    for crop in (images.SOCIAL, images.FAVICON, images.TOUCH):
+        x, y = (float(v) for v in vs.true_px(*crop["lonlat"]))
+        assert cut.px(*crop["lonlat"]) == (round(x), round(y))
+    cx, cy = cut.px(*images.TOUCH["lonlat"])
+    with Image.open(out / "viewer" / "apple-touch-icon.png") as touch:
+        assert touch.size == (180, 180) and touch.mode == "RGB"
+        assert np.array_equal(np.asarray(touch), np.asarray(full.crop((cx - 90, cy - 90, cx + 90, cy + 90))))
+    cx, cy = cut.px(*images.SOCIAL["lonlat"])
+    with Image.open(out / "viewer" / "og-image.jpg") as card:
+        want = np.asarray(full.crop((cx - 600, cy - 315, cx + 600, cy + 315))).astype(int)
+        assert np.abs(np.asarray(card.convert("RGB")).astype(int) - want).mean() < 3       # JPEG: close, not equal
+    cx, cy = cut.px(*images.FAVICON["lonlat"])
+    base = full.crop((cx - 24, cy - 24, cx + 24, cy + 24))
+    ico = Image.open(out / "viewer" / "favicon.ico")
+    assert ico.info["sizes"] == {(16, 16), (32, 32), (48, 48)}
+    for size in (16, 32, 48):
+        frame = Image.open(out / "viewer" / "favicon.ico")
+        frame.size = (size, size)
+        want = base if size == 48 else base.resize((size, size), Image.BOX)
+        assert np.array_equal(np.asarray(frame.convert("RGB")), np.asarray(want)), size
+    # They are not the placeholders the repository keeps in viewer/, and those are untouched
+    for name in build.SITE_IMAGES:
+        assert (out / "viewer" / name).read_bytes() != (VIEWER / name).read_bytes(), name
+        assert (out / "viewer" / name).read_bytes() == images.images(project.tiles)[name], name
+
+
+def test_site_images_script_writes_where_it_is_told_and_never_into_viewer(project, tmp_path, capsys):
+    before = {name: (VIEWER / name).read_bytes() for name in images.NAMES}
+    with pytest.raises(SystemExit, match="viewer/ keeps the generated placeholders"):
+        images.main(["--version", VERSION, "--root", str(project.root), "--out", str(VIEWER)])
+    assert {name: (VIEWER / name).read_bytes() for name in images.NAMES} == before
+    with pytest.raises(SystemExit):                                     # --out has no default
+        images.main(["--version", VERSION, "--root", str(project.root)])
+    capsys.readouterr()
+    images.main(["--version", VERSION, "--root", str(project.root), "--out", str(tmp_path / "a")])
+    assert sorted(p.name for p in (tmp_path / "a").iterdir()) == sorted(images.NAMES)
+    assert all(str(tmp_path / "a" / name) in capsys.readouterr().out for name in images.NAMES[:1])
+    # A crop given in map pixels, and at 2 map px per image px: the card is that box of the map, halved
+    images.main(["--version", VERSION, "--root", str(project.root), "--out", str(tmp_path / "b"), "--social-px", "4096,2560",
+                 "--social-scale", "2", "--icon-px", "3000,2000", "--icon-span", "96", "--touch-lonlat=-75.3900,39.9200"])
+    meta = json.loads((project.tiles / "map.json").read_text())
+    full = stitched(project.tiles, meta)
+    with Image.open(tmp_path / "b" / "og-image.jpg") as card:
+        want = np.asarray(full.crop((4096 - 1200, 2560 - 630, 4096 + 1200, 2560 + 630)).reduce(2)).astype(int)
+        assert card.size == (1200, 630) and np.abs(np.asarray(card.convert("RGB")).astype(int) - want).mean() < 3
+    frame = Image.open(tmp_path / "b" / "favicon.ico")
+    frame.size = (48, 48)
+    halved = np.asarray(full.crop((3000 - 48, 2000 - 48, 3000 + 48, 2000 + 48)).reduce(2)).astype(int)
+    assert np.abs(np.asarray(frame.convert("RGB")).astype(int) - halved).max() <= 1          # two ways of averaging 2 x 2
+    x, y = (round(float(v)) for v in vs.true_px(-75.3900, 39.9200))
+    with Image.open(tmp_path / "b" / "apple-touch-icon.png") as touch:
+        assert np.array_equal(np.asarray(touch), np.asarray(full.crop((x - 90, y - 90, x + 90, y + 90))))
+    # A crop that leaves the map is refused (the original's crop points land far outside this one), and so
+    # are two centres for one crop, and a cut that is not there
+    for args, why in ((["--social-px", "100,100"], "the social crop, centred on map px \\(100, 100\\), does not lie inside"),
+                      (["--icon-lonlat=-75.1636,39.9524"], "the icon crop, centred on map px"),
+                      (["--touch-px", "8150,5100"], "the touch crop")):
+        with pytest.raises(SystemExit, match=why):
+            images.main(["--version", VERSION, "--root", str(project.root), "--out", str(tmp_path / "c"), *args])
+    with pytest.raises(SystemExit):
+        images.main(["--version", VERSION, "--root", str(project.root), "--out", str(tmp_path / "c"), "--social-px", "4096,2560",
+                     "--social-lonlat=-75.39,39.92"])
+    with pytest.raises(SystemExit, match="there is no such cut"):              # the original's default version
+        images.main(["--version", "v18", "--root", str(project.root), "--out", str(tmp_path / "c")])
+    assert not (tmp_path / "c").exists()
+
+
+def test_a_cut_with_overlapping_tiles_is_read_as_the_same_picture(project, tmp_path):
+    # The published cut may be made with --overlap 1 (tiles then repeat a pixel of their neighbours): the
+    # crops must come out the same as from tiles without it
+    import pyvips
+
+    meta = json.loads((project.tiles / "map.json").read_text())
+    full = stitched(project.tiles, meta)
+    lapped = tmp_path / "output" / AREA / "tiles" / "o1"
+    lapped.mkdir(parents=True)
+    arr = np.asarray(full)
+    pyvips.Image.new_from_memory(arr.tobytes(), full.width, full.height, 3, "uchar").copy(interpretation="srgb").dzsave(
+        str(lapped / "map"), tile_size=512, overlap=1, layout="dz", suffix=".webp[lossless]")
+    (lapped / "map.json").write_text(json.dumps({**meta, "version": "o1", "overlap": 1}))
+    with Image.open(lapped / "map_files" / "13" / "1_1.webp") as tile:
+        assert tile.size == (514, 514)
+    plain, over = images.Cut(project.tiles), images.Cut(lapped)
+    for box in ((0, 0, 700, 600), (500, 500, 40, 40), (3000, 2000, 1200, 630), (7600, 4700, 592, 420)):
+        assert np.array_equal(np.asarray(plain.region(*box)), np.asarray(over.region(*box))), box
+        assert np.array_equal(np.asarray(plain.region(*box)), np.asarray(full.crop((box[0], box[1], box[0] + box[2], box[1] + box[3])))), box
+    assert images.images(lapped) == images.images(project.tiles)
+    # Off the map's edge: the map's own background colour, not black
+    edge = plain.region(vs.WIDTH - 10, 100, 20, 4)
+    assert edge.getpixel((15, 0)) == vs.BACKGROUND and edge.getpixel((0, 0)) == full.getpixel((vs.WIDTH - 10, 100))
+
+
+# --- the tiles of a pyramid, and the addresses the pages can ask for ----------------------------------------------
+
+def test_the_pyramids_tiles_are_named_as_the_tile_builder_cuts_them(project):
+    meta = json.loads((project.tiles / "map.json").read_text())
+    there = sorted(f"{p.parent.name}/{p.stem}" for p in project.tiles.glob("map_files/*/*.webp"))
+    assert sorted(build.pyramid_tiles(meta["width"], meta["height"], meta["tile_size"])) == there and len(there) == 226
+    masks = sorted(f"{p.parent.name}/{p.stem}" for p in project.overlay.glob("occlusion_files/*/*.png"))
+    assert sorted(build.pyramid_tiles(vs.WIDTH, vs.HEIGHT, 512, tv.MASK_LEVELS)) == masks and len(masks) == 212
+    # A picture whose sides are not powers of two: sizes round up level by level
+    assert build.pyramid_tiles(1000, 300, 512) == ["0/0_0", "1/0_0", "2/0_0", "3/0_0", "4/0_0", "5/0_0", "6/0_0", "7/0_0",
+                                                   "8/0_0", "9/0_0", "10/0_0", "10/1_0"]
+
+
+def test_the_assembled_site_in_a_browser_asks_only_for_what_the_check_counted(assembled, tmp_path):
+    # The check's list of "every address the pages can ask for" is this script's reading of the pages. Here
+    # the pages themselves are opened, from the assembled folder on a loopback server, with a trolley in
+    # the (made-up) live answer so that the vehicle layer loads its files: everything they ask is on that
+    # list, is a file of the folder or one of the two live addresses, and goes to no other host
+    from playwright.sync_api import sync_playwright
+
+    out = assembled.out
+    counted = {path for _, path in build.page_addresses(out, build.plan(VERSION, SITE, root=assembled.project.root, viewer=assembled.project.viewer,
+                                                                        worker=assembled.project.worker))}
+    files = {"/" + f for f in files_in(out)}
+    with vs.serve(out) as base, sync_playwright() as p:
+        browser = vs.launch(p)
+        ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+        asked, failed, errors = [], [], []
+        ctx.on("request", lambda r: asked.append(r.url))
+        ctx.on("requestfailed", lambda r: None if "ERR_ABORTED" in (r.failure or "") else failed.append((r.url, r.failure)))
+        now = int(time.time())
+        trolley = tv.vehicle("tv", "D1", 9001, tv.START)
+        ctx.route("**/output/live/vehicles.json", lambda route: route.fulfill(status=200, content_type="application/json",
+                                                                              body=json.dumps({"fetched": now, "vehicles": [trolley]})))
+        ctx.route("**/output/live/weather.json", lambda route: route.fulfill(status=200, content_type="application/json",
+                                                                             body=json.dumps({**tv.QUIET, "fetched": now})))
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(f"{base}/")                                   # the front door leads to the map
+        page.wait_for_url(f"{base}/viewer/")
+        vs.wait_for_map(page)
+        page.wait_for_function("(document.querySelector('.transit-layer')?.transitItems ?? []).length === 1")
+        assert page.title() == "Pixel Media: Media Borough, Pennsylvania"
+        assert page.locator("#kind").is_hidden() and page.locator("#note").is_hidden()          # no badge beside the title
+        assert page.locator("#transit-status").inner_text().startswith("One SEPTA vehicle on the map; updated at ")
+        assert page.evaluate("document.querySelector('link[rel=canonical]').href") == f"{SITE}/viewer/"
+        page.click("#zoom-in")
+        page.wait_for_function(f"({vs.VIEW})().z > 0.79")
+        vs.wait_for_map(page)
+        page.click("#credits-summary")
+        page.click("#about-link")
+        page.wait_for_url(f"{base}/viewer/about.html")
+        page.wait_for_function("document.querySelectorAll('#data-credits li').length > 0")
+        assert page.locator("#kind").inner_text().lower() == "ai-generated illustration"
+        assert page.locator("#map-version").inner_text().startswith(f"Map version {VERSION}, built ")
+        page.click("a[href='LICENSE.txt']")
+        page.wait_for_url(f"{base}/viewer/LICENSE.txt")
+        assert "Permission is hereby granted, free of charge" in page.locator("body").inner_text()
+        assert page.request.get(f"{base}/no/such/address").status == 404
+        ctx.close()
+        browser.close()
+    host = urllib.parse.urlparse(base).netloc
+    assert [u for u in asked if urllib.parse.urlparse(u).netloc != host] == [] and failed == [] and errors == []
+    paths = {urllib.parse.urlparse(u).path for u in asked} - {"/"}        # "/" is where the visitor came in: no page asks for it
+    assert {"/output/live/vehicles.json", "/output/live/weather.json"} <= paths
+    assert any("/occlusion_files/" in p for p in paths) and sum("/map_files/" in p for p in paths) > 20
+    # Every tile address carried the build's stamp, which is what lets tiles be kept for a year
+    stamps = {urllib.parse.urlparse(u).query for u in asked if "/map_files/" in u or u.endswith("map.dzi") or "map.dzi?" in u}
+    assert stamps == {"b=b1d2c3a4e5f6"}
+    # ... and no mask tile address did, which is why mask tiles are not (test_the_hosts_files)
+    assert {urllib.parse.urlparse(u).query for u in asked if "/occlusion_files/" in u} == {""}
+    for path in paths:
+        assert path in counted, path
+        assert path in LIVE or path in files or path.rstrip("/") + "/index.html" in files, path

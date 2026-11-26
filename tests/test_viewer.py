@@ -492,20 +492,34 @@ def test_defaults_are_media():
     assert "Pixel Media" in (VIEWER / "index.html").read_text()
 
 
+# What no file a visitor is given may hold, in any spelling: what was the other city's (its counter, its
+# site, its map version (D8), its elevated line and that line's timetable (D2)) and how its site was
+# published (D7: the pages say what a visitor's browser asks and of whom, never on what kind of service
+# the site runs). scripts/45_build_site.py looks for the same words in the folder it assembles, and
+# tests/test_site.py holds its list to this one.
+GONE_FROM_PAGES = ("goatcounter", "zgo.at", "pixelphilly.sstirling.com", "pixelmedia.invalid", "phila.gov",
+                   "neighborhoods", "city hall", "center city", "jfk", "worker", "v18", "cloudflare", "bucket",
+                   "el_schedule", "market-frankford", "broad street", "suburban station", "30th street", "live=local")
+# ... and what the about page's own words may not say (test_about_page_shows_this_maps_credits_...)
+NOT_ON_ABOUT_PAGE = ("Worker", "bucket", "Cloudflare", "hosted", "El train", "Market-Frankford")
+# What the files said while nothing was published. A comment is read by anybody with "view source", on
+# this machine and on a site alike: these must not come back
+SAID_BEFORE_PUBLISHING = ("nothing is published", "no host is chosen", "is not published", "not deployed",
+                          "the computer that serves these pages", "to be replaced by crops", "will be v1")
+
+
 def test_nothing_left_of_the_philadelphia_site_or_its_counter():
     # The live layers' files are read here like the rest (they were set aside while the layers were off).
-    # SEPTA is this town's operator too and is named; what was the other city's is not: its map version
-    # (D8), its elevated line and that line's timetable (D2), and how its site was published (D7: no Worker,
-    # no bucket; nothing here is published)
+    # SEPTA is this town's operator too and is named; what was the other city's is not (GONE_FROM_PAGES)
     for path in GIVEN:
         text = path.read_text()
         low = text.lower()
-        for gone in ("goatcounter", "zgo.at", "pixelphilly.sstirling.com", "pixelmedia.invalid", "phila.gov",
-                     "neighborhoods", "city hall", "center city", "jfk", "worker", "v18", "cloudflare", "bucket",
-                     "el_schedule", "market-frankford", "broad street", "suburban station", "30th street", "live=local"):
+        for gone in GONE_FROM_PAGES:
             assert gone not in low, f"{path.name} still has {gone!r}"
-        # Link previews need absolute addresses; there are none until a host is chosen
+        # Link previews need the site's absolute address, which these files do not know: the tags are
+        # written into the copies a site is assembled from (scripts/45_build_site.py, tests/test_site.py)
         assert not re.search(r"<meta[^>]+(og:url|og:image|twitter:)", low), path.name
+        assert 'rel="canonical"' not in low, path.name
         # "Philly" only as the name of the project this one comes from
         for m in re.finditer("philly", low):
             assert re.search(r"pixel[ -]philly", low[max(0, m.start() - 6):m.end()]), f"{path.name}: {text[m.start() - 30:m.end() + 10]!r}"
@@ -622,6 +636,46 @@ def test_nothing_personal_in_the_viewer():
                 assert w not in low, f"{path.relative_to(REPO_ROOT)} names the author"
             assert not re.search(r"[\w.+-]+@[\w-]+\.[a-z]{2,}", low) or path.parent.name == "vendor", path.name
     assert "the Pixel Media project" in (VIEWER / "about.html").read_text()
+
+
+def test_the_served_licence_carries_both_notices_and_names_no_person_of_this_project():
+    # The licence asks that "the above copyright notice and this permission notice shall be included in all
+    # copies": the copy served with the pages carries the original's copyright line and the permission
+    # notice of the repository's LICENSE word for word. The line after the original's is this project's,
+    # and names the project (the repository's own line is not read here; test_nothing_personal_in_the_viewer
+    # reads every .txt under viewer/, this one among them)
+    lines = (REPO_ROOT / "LICENSE").read_text().splitlines()
+    served = (VIEWER / "LICENSE.txt").read_text()
+    original = next(line for line in lines if line.startswith("Copyright (c)"))
+    assert original.startswith("Copyright (c) 2026 Stephen Stirling") and original in served.splitlines()
+    start, end = lines.index("Permission is hereby granted, free of charge, to any person obtaining a copy"), lines.index("SOFTWARE.")
+    assert end - start == 16 and "\n".join(lines[start:end + 1]) in served
+    assert served.splitlines()[0] == "MIT License"
+    ours = served.splitlines()[served.splitlines().index(original) + 1]
+    assert ours == "Copyright (c) 2026 the Pixel Media project (the changes made for Media Borough, Pennsylvania)"
+    assert [line for line in served.splitlines() if line.startswith("Copyright")] == [original, ours]
+    # ... and the about page links it
+    assert '<a href="LICENSE.txt">The licence text</a>' in (VIEWER / "about.html").read_text()
+
+
+def test_comments_are_true_on_this_machine_and_on_a_site():
+    # A comment in a page or a script is read by anybody with "view source". While nothing was published
+    # they said so, and said that a script on "the machine that serves the pages" asks SEPTA; on a site a
+    # function of the site does, on demand. They now say both, and none says what was true only before
+    for path in GIVEN:
+        low = " ".join(path.read_text().lower().split())
+        for gone in SAID_BEFORE_PUBLISHING:
+            assert gone not in low, f"{path.name} still says {gone!r}"
+    for name in ("viewer.js", "transit.js", "weather.js", "about.html"):
+        text = " ".join(re.sub(r"\s*//\s?|<!--|-->", " ", (VIEWER / name).read_text()).split())
+        assert "scripts/38_live_feed.py" in text and "function of the site" in text, name
+    # The pages name the script that puts a site together where they leave something to it
+    assert "scripts/45_build_site.py --site-url" in (VIEWER / "index.html").read_text()
+    for name in ("index.html", "about.html"):
+        html = (VIEWER / name).read_text()
+        # ... and each has the one comment that script writes the link-preview tags after
+        assert len(re.findall(r"<!-- Link previews:.*?-->\n", html, re.S)) == 1, name
+        assert "placeholders" in html and "scripts/34_site_images.py" in html, name
 
 
 def test_live_layers_load_only_behind_their_gates():
@@ -1266,32 +1320,52 @@ def test_about_page_shows_this_maps_credits_and_asks_only_its_own_server(open_pa
         assert said in text, said
     # D7: a short section for each live layer: what is shown, where it comes from, how often it is asked,
     # and that the page asks only its own server. D3: the weather is the airport's, and the page says so
+    # How often: the sources are asked on demand. A page asks its own server for a small file; the server
+    # asks SEPTA or the weather service only when it is asked and its copy is older than 15 seconds or
+    # five minutes; with no map open nobody is asked. (That is the site's function; the sentences that
+    # stood here before, of a computer asking on a timer, were the local feed script's.)
     for said in ("Live vehicles", "the trolley on State Street (route D1, long known as Route 101)",
-                 "SEPTA’s public TransitView and TrainView feeds", "asks SEPTA every 15 seconds",
-                 "reads that file every 15 seconds", "Your browser never talks to SEPTA", "they pass behind buildings",
+                 "SEPTA’s public TransitView and TrainView feeds", "Only when somebody is looking",
+                 "asks the server that sent the page for a small file of vehicle positions, every 15 seconds while its tab is in front",
+                 "If the server’s copy of that file is at least 15 seconds old, it asks SEPTA and keeps the new answer",
+                 "With no map open, nobody asks, and SEPTA is not asked either",
+                 "Your browser never talks to SEPTA", "they pass behind buildings",
                  "says so when there are none", "When it rains or snows at Philadelphia International Airport",
                  "(station KPHL), about 9 miles east-southeast of Media", "It is not a reading taken in Media",
-                 "asks the weather service every five minutes", "Your browser never talks to the weather service",
+                 "for the latest report, as a small file, when it opens and every five minutes while its tab is in front",
+                 "If the server’s copy of that file is at least five minutes old, it asks the weather service and keeps the new answer",
+                 "With no map open, nobody asks, and the weather service is not asked either",
+                 "Your browser never talks to the weather service",
                  "A report more than two hours old is not shown", "nothing falls and nothing glides",
                  "and the vehicle and weather files described above) comes from the same server as the pages"):
         assert said in text, said
+    for gone in ("asks SEPTA every 15 seconds", "asks the weather service every five minutes",
+                 "The computer that serves these pages"):
+        assert gone not in text, gone
+    assert text.count("Only that file, from the same server as the page.") == 2
     assert page.locator("main h2").all_inner_texts() == [
         "THIS COPY OF THE MAP", "How the map is made", "What to keep in mind", "Live vehicles", "Weather",
         "Address search and your privacy", "Data sources", "Where the code comes from"]
-    # ... and nothing of how the parent's site was published: nothing here is published
-    for gone in ("Worker", "bucket", "Cloudflare", "hosted", "El train", "Market-Frankford"):
+    # ... and nothing of how the parent's site was published, nor of what kind of service this one runs on
+    for gone in NOT_ON_ABOUT_PAGE:
         assert gone not in text, gone
     links = page.eval_on_selector_all("a[href]", "els => els.map((a) => a.href)")
     outside = sorted({u for u in links if urllib.parse.urlparse(u).netloc != site.host})
     assert outside == ["https://github.com/sstirling/pixel-philly", "https://isometric.nyc/", "https://tiny.london/",
                        "https://www.openstreetmap.org/copyright"]
     assert page.get_attribute("#back", "href") == "index.html"
+    # The licence text is linked where the page says whose code this is, in the paragraph on this project's changes
+    where = page.locator("main h2", has_text="Where the code comes from").locator("xpath=following-sibling::p[2]")
+    assert where.inner_text().startswith("The changes made for Media, by the Pixel Media project, are under the same MIT licence.")
+    assert where.locator("a").evaluate_all("els => els.map((a) => [a.getAttribute('href'), a.textContent])") == [["LICENSE.txt", "The licence text"]]
     assert _outside(page, site) == [] and page.seen.errors == [] and page.seen.failed == []
     assert sorted({urllib.parse.urlparse(u).path for u in page.seen.requests}) == sorted([
         "/viewer/about.html", "/viewer/about.css", "/viewer/about.js", "/viewer/mapfile.js", "/viewer/geocode.js",
         f"/output/{DEFAULT_AREA}/tiles/{DEFAULT_VERSION}/map.json"])
-    # The licence text it links to is really there
+    # The licence texts it links to are really there: the viewer library's, and the code's own
     assert page.request.get(f"{site.base}/viewer/vendor/LICENSE-openseadragon.txt").ok
+    served = page.request.get(f"{site.base}/viewer/LICENSE.txt")
+    assert served.ok and served.text() == (VIEWER / "LICENSE.txt").read_text()
 
     # A map.json with the credits but not their terms: the credits alone. This one
     # says it is a render preview, which does show the data: the list is its own
