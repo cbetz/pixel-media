@@ -1238,6 +1238,8 @@ def test_a_lost_body_is_no_witness_of_the_rivers_drawn_colours(tmp_path, monkeyp
 # water blue the drawing has there, on the render's water or beside it), and only when the render shows its
 # painted water as an area, somewhere 5 px wide: the trial on Media repainted a brook of which the render has
 # 243 px in the painted colours, in 29 crumbs, as a row of specks on the path the drawing drew in its place.
+# (A brook, a line the render shows painted water along, is judged all the same since round P2, and given back
+# where the drawing drew a line in its place: the tests from _brook_in_crumbs on.)
 # What "lost" does not judge its report names, each with the reason.
 
 NARROW = (20, 60, 110, 68)  # in a frame's own pixels: 90 x 8 px, 720 px of water and no colour model
@@ -1406,24 +1408,74 @@ def test_a_body_without_a_colour_model_is_judged_when_its_painted_water_is_an_ar
 # Here: four dashes of 14 x 3 px and a speck of 2 px in the bed of 90 x 11 px, 170 px of painted water, more than
 # the pool of 25 px that is judged, and nowhere 5 px wide
 CRUMBS = [(24, 62, 38, 65), (46, 63, 60, 66), (68, 62, 82, 65), (90, 63, 104, 66), (40, 60, 42, 61)]
+PATH = (20, 60, 110, 67)  # the grey path the drawing has in the brook's place, 90 x 7 px
+# Why a line is not judged, in the report's words (round P2: the notes at LINE_MAX_WIDTH_PX in the script)
+NO_WATER_ALONG = "no colour model, a line, and painted water in the render along under 75% of it"
+NO_LINE_DRAWN = ("no colour model, a line with painted water along it in the render, and no line in the drawing "
+                 "along 75% of it")
 
 
-def _brook_in_crumbs(more=lambda frames: []):
-    """A scene for _step_10: the bed MAPPED_BED in the second kept frame, CRUMBS the build's paint in it, and a
-    grey path where the drawing has the brook. more(frames): further bodies, as _water_scene takes them."""
+def _brook_in_crumbs(more=lambda frames: [], path=PATH, crumbs=CRUMBS, bed=MAPPED_BED, at=1, river=True,
+                     path_colour=PAVING):
+    """A scene for _step_10: the bed `bed` in the kept frame `at`, `crumbs` the build's paint in it, and a grey
+    path (`path`, in `path_colour`; None for none: open ground) where the drawing has the brook. more(frames):
+    further bodies, as _water_scene takes them. Boxes in the frame's own pixels; they may reach into the next."""
     def scene(tmp_path, frames, frame, cam):
-        f = frames[1]
-        _water_scene(lambda frames: [(_at(f, *MAPPED_BED), [])] + more(frames))(tmp_path, frames, frame, cam)
+        f = frames[at]
+        _water_scene(lambda frames: [(_at(f, *bed), [])] + more(frames), river=river)(tmp_path, frames, frame, cam)
         renders = tmp_path / "output" / "t" / "renders"
-        _fill(renders, frames, _at(f, *MAPPED_BED), LAWN)
-        for dash in CRUMBS:
+        _fill(renders, frames, _at(f, *bed), LAWN)
+        for dash in crumbs:
             _fill(renders, frames, _at(f, *dash), tuple(int(v) for v in BASE))
-        _fill(tmp_path / "output" / "t" / "redraws" / "run1", frames, _at(f, 20, 60, 110, 67), PAVING)
+        if path:
+            _fill(tmp_path / "output" / "t" / "redraws" / "run1", frames, _at(f, *path), path_colour)
     return scene
 
 
-def test_a_brook_the_render_shows_in_crumbs_is_not_repainted_as_specks(tmp_path, monkeypatch, capsys):
+# A brook is given back as one line (round P2, Nov. 26). The rule of the area left Media's brook a grey path, and
+# its crumbs must not be painted. But the body is a line (nowhere 15 px across, 60 px long or more), the render
+# shows painted water along it (three quarters of its polygon and more lie within 16 px of a crumb), and the
+# drawing drew a line in its place: that line is recoloured, whole, in the base colour alone. On Media 3,714 px
+# in one piece where the drawing had the path, beside 243 px of crumbs.
+
+
+def test_a_brook_the_render_shows_in_crumbs_is_recoloured_whole_where_the_drawing_drew_it_and_its_crumbs_are_not_painted(
+        tmp_path, monkeypatch, capsys):
     frames, done, report = _step_10(tmp_path, monkeypatch, _brook_in_crumbs(), water_paint=True, repaint_bodies="lost")
+    f = frames[1]
+    x0, y0 = f.col * SIZE, f.row * SIZE
+    drawing, after, styled = _drawing(tmp_path, f), _rgb(done / f"{f.name}.png"), _repainted(done / f"{f.name}.png")
+    path = np.zeros((SIZE, SIZE), bool)
+    path[60:67, 20:110] = True
+    # not the crumbs (170 px in five pieces): the path the drawing has in the brook's place, all of it and
+    # nothing else, in the base colour alone
+    assert (styled == path).all(), "the brook is not the line the drawing drew in its place"
+    assert _is(after, waterpaint.WATER_STYLE["base"])[styled].all() and (after[~styled] == drawing[~styled]).all()
+    assert _is(drawing, PAVING)[path].all() and int(path.sum()) == 630
+    # the report names it among the repainted, says that it was told as a line and by which shares, and has no
+    # colour model for it: its water is not the painted water the render shows
+    assert report["bodies"] == {"repaint_bodies": "lost", "min_share": 0.5, "repainted": [
+        {"area_px": 990, "bbox": [x0 + 20, y0 + 58, x0 + 110, y0 + 69], "render_water_px": 170, "drawn_as_water": 0.0,
+         "water_by": "paint", "colour_model": False, "drawn_in_polygon_px": 0,
+         "line": {"painted_along": 1.0, "drawn_along": 1.0}, "drawn_in_a_tint": 0.0, "repainted_px": 630,
+         "frames": [f.name]}], "left_as_drawn": [], "not_judged": []}
+    assert report["water_bodies"] == []
+    assert report["water_px_repainted"] == int(_repainted(done / f"{frames[0].name}.png").sum()) + 630
+    assert report["invented_water"] == {"blobs": [], "frames_rewritten": [], "min_area_px": 400}
+    said = capsys.readouterr().out
+    assert "bodies the drawing lost: 1 of 1 repainted" in said and "not judged" not in said
+    # the first line does not say of a line that it was repainted where the render shows its water: the next does
+    assert ("bodies the drawing lost: 1 of 1 repainted the lines among them as the next line says, the others where "
+            "the render shows their water (under 50% of it was drawn blue), mosaic px: ") in said
+    assert ("bodies the drawing lost: 1 of them a line the render shows painted water along, repainted where the "
+            f"drawing drew a line in its place, mosaic px: [[{x0 + 20}, {y0 + 58}, {x0 + 110}, {y0 + 69}]]") in said
+
+
+def test_a_brook_in_crumbs_with_no_line_in_the_drawing_is_left_as_drawn_and_named(tmp_path, monkeypatch, capsys):
+    # The same brook in a drawing that drew open ground in its place: there is nothing to recolour, the crumbs
+    # are not painted, and the report says why, with the two shares
+    frames, done, report = _step_10(tmp_path, monkeypatch, _brook_in_crumbs(path=None), water_paint=True,
+                                    repaint_bodies="lost")
     f = frames[1]
     x0, y0 = f.col * SIZE, f.row * SIZE
     assert (_rgb(done / f"{f.name}.png") == _drawing(tmp_path, f)).all(), "the crumbs were painted into the drawing"
@@ -1432,24 +1484,25 @@ def test_a_brook_the_render_shows_in_crumbs_is_not_repainted_as_specks(tmp_path,
     assert report["water_px_repainted"] == int(_repainted(done / f"{frames[0].name}.png").sum())  # the river alone
     assert report["bodies"]["not_judged"] == [
         {"area_px": 990, "bbox": [x0 + 20, y0 + 58, x0 + 110, y0 + 69], "render_water_px": 170, "drawn_as_water": 0.0,
-         "why": NO_AREA}]
+         "why": NO_LINE_DRAWN, "line": {"painted_along": 1.0, "drawn_along": 0.0}}]
     # the line of the run names it among the waters the drawing does not show
     assert ("Of 1 of them the render shows painted water that is not water in the drawing, mosaic px: "
             f"[[{x0 + 20}, {y0 + 58}, {x0 + 110}, {y0 + 69}]]") in capsys.readouterr().out
 
 
 def test_each_water_that_is_not_judged_is_named_with_its_own_reason(tmp_path, monkeypatch, capsys):
-    # The brook in crumbs, a mapped water of 196 px that the drawing lost, and one of 196 px that it drew: three
-    # entries, two reasons, and the line of the run counts each reason and names the two the drawing does not show
+    # The brook in crumbs that the drawing drew as open ground, a mapped water of 196 px that the drawing lost,
+    # and one of 196 px that it drew: three entries, two reasons, and the line of the run counts each reason and
+    # names the two the drawing does not show
     more = lambda frames: [(_at(frames[2], 30, 30, 44, 44), []),  # noqa: E731
                            (_at(frames[2], 70, 30, 84, 44), [_at(frames[2], 70, 30, 84, 44)])]
-    frames, done, report = _step_10(tmp_path, monkeypatch, _brook_in_crumbs(more), water_paint=True,
+    frames, done, report = _step_10(tmp_path, monkeypatch, _brook_in_crumbs(more, path=None), water_paint=True,
                                     repaint_bodies="lost")
     (bx, by), (sx, sy) = (frames[1].col * SIZE, frames[1].row * SIZE), (frames[2].col * SIZE, frames[2].row * SIZE)
-    thin, small = NO_AREA, "under 200 px on the map: no body for the repaint"
+    thin, small = NO_LINE_DRAWN, "under 200 px on the map: no body for the repaint"
     assert report["bodies"]["not_judged"] == [
         {"area_px": 990, "bbox": [bx + 20, by + 58, bx + 110, by + 69], "render_water_px": 170, "drawn_as_water": 0.0,
-         "why": thin},
+         "why": thin, "line": {"painted_along": 1.0, "drawn_along": 0.0}},
         {"area_px": 196, "bbox": [sx + 30, sy + 30, sx + 44, sy + 44], "render_water_px": 196, "drawn_as_water": 0.0,
          "why": small},
         {"area_px": 196, "bbox": [sx + 70, sy + 30, sx + 84, sy + 44], "render_water_px": 196, "drawn_as_water": 1.0,
@@ -1460,6 +1513,649 @@ def test_each_water_that_is_not_judged_is_named_with_its_own_reason(tmp_path, mo
     assert (f"mapped water not judged and left as drawn: 3 (1: {thin}; 2: {small}). Of 2 of them the render shows "
             f"painted water that is not water in the drawing, mosaic px: [[{bx + 20}, {by + 58}, {bx + 110}, {by + 69}], "
             f"[{sx + 30}, {sy + 30}, {sx + 44}, {sy + 44}]]") in capsys.readouterr().out
+
+
+def test_a_line_the_build_painted_nothing_of_is_named_as_it_was(tmp_path, monkeypatch):
+    # A mapped brook of which the render shows no painted water at all (the build did not confirm it) is not
+    # asked whether it is a line: not judged, for the reason of every body without painted water that is an area
+    frames, done, report = _step_10(tmp_path, monkeypatch, _brook_in_crumbs(crumbs=[]), water_paint=True,
+                                    repaint_bodies="lost")
+    f = frames[1]
+    x0, y0 = f.col * SIZE, f.row * SIZE
+    assert (_rgb(done / f"{f.name}.png") == _drawing(tmp_path, f)).all()
+    assert report["bodies"]["repainted"] == [] and report["bodies"]["not_judged"] == [
+        {"area_px": 990, "bbox": [x0 + 20, y0 + 58, x0 + 110, y0 + 69], "render_water_px": 0, "why": NO_AREA}]
+
+
+@pytest.mark.parametrize("value", [True, False, "grow"])
+def test_no_other_setting_gives_a_brook_back(tmp_path, monkeypatch, value):
+    # true, false and "grow" know no line: the brook stays the path the drawing drew, and their reports say
+    # nothing of it
+    frames, done, report = _step_10(tmp_path, monkeypatch, _brook_in_crumbs(), water_paint=True, repaint_bodies=value)
+    f = frames[1]
+    assert (_rgb(done / f"{f.name}.png") == _drawing(tmp_path, f)).all()
+    assert report["water_bodies"] == [] and "line" not in json.dumps(report)
+
+
+def test_an_area_that_paints_no_water_gives_no_brook_back(tmp_path, monkeypatch):
+    # Without "water_paint" the crumbs are no water the build painted: the brook cannot be judged, as ever
+    frames, done, report = _step_10(tmp_path, monkeypatch, _brook_in_crumbs(), repaint_bodies="lost")
+    f = frames[1]
+    x0, y0 = f.col * SIZE, f.row * SIZE
+    assert (_rgb(done / f"{f.name}.png") == _drawing(tmp_path, f)).all()
+    assert report["bodies"]["repainted"] == [] and report["bodies"]["not_judged"] == [
+        {"area_px": 990, "bbox": [x0 + 20, y0 + 58, x0 + 110, y0 + 69], "render_water_px": 0,
+         "why": "no colour model, and the area's build paints no water"}]
+    assert "line" not in json.dumps(report)
+
+
+def test_a_brook_the_drawing_drew_blue_is_left_as_drawn(tmp_path, monkeypatch, capsys):
+    # Media's plain drawing drew the brook as water. A line is lost by the rule of every body without a colour
+    # model: here the drawing has 90 px of water blue in the bed (a brook 1 px across), which is half of the
+    # 170 px of painted water and more: kept, to the pixel, and reported among the bodies left as drawn
+    def scene(tmp_path, frames, frame, cam):
+        _brook_in_crumbs()(tmp_path, frames, frame, cam)
+        _fill(tmp_path / "output" / "t" / "redraws" / "run1", frames, _at(frames[1], 20, 63, 110, 64), DRAWN_WATER)
+
+    frames, done, report = _step_10(tmp_path, monkeypatch, scene, water_paint=True, repaint_bodies="lost")
+    f = frames[1]
+    x0, y0 = f.col * SIZE, f.row * SIZE
+    assert (_rgb(done / f"{f.name}.png") == _drawing(tmp_path, f)).all(), "a brook the drawing drew was painted over"
+    assert report["bodies"]["repainted"] == [] and report["bodies"]["not_judged"] == []
+    assert report["bodies"]["left_as_drawn"] == [
+        {"area_px": 990, "bbox": [x0 + 20, y0 + 58, x0 + 110, y0 + 69], "render_water_px": 170, "drawn_as_water": 0.329,
+         "water_by": "paint", "colour_model": False, "drawn_in_polygon_px": 90, "line": {"painted_along": 1.0}}]
+    assert "a line the render shows" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("crumbs, along, judged", [
+    (CRUMBS[:3], 0.87, True),                  # the bed's last 12 columns are over 16 px from the third dash
+    ([(24, 62, 38, 65), (46, 63, 60, 66)], 0.62, False),  # two dashes: painted water along under 75%
+    ([(46, 63, 60, 66)], 0.51, False),         # one
+    ([(20, 62, 26, 65), (104, 62, 110, 65)], 0.49, False),  # one at each end
+])
+def test_a_line_is_judged_when_the_render_shows_painted_water_along_three_quarters_of_it(tmp_path, monkeypatch,
+                                                                                        crumbs, along, judged):
+    # Painted water along the line: the share of its polygon that lies within 16 px of a painted pixel (here
+    # to a hundredth: the bed's outline is a matter of the raster; the share to the pixel is
+    # test_a_line_is_judged_from_three_quarters_of_it). A bed with a painted pool at one end has water there and
+    # not along it: left as drawn, and named
+    frames, done, report = _step_10(tmp_path, monkeypatch, _brook_in_crumbs(crumbs=crumbs), water_paint=True,
+                                    repaint_bodies="lost")
+    f = frames[1]
+    styled = _repainted(done / f"{f.name}.png")
+    if judged:
+        (body,) = report["bodies"]["repainted"]
+        assert body["line"] == {"painted_along": pytest.approx(along, abs=0.012), "drawn_along": 1.0}
+        assert int(styled.sum()) == 630 == body["repainted_px"] and styled[60:67, 20:110].all()
+    else:
+        assert not styled.any() and (_rgb(done / f"{f.name}.png") == _drawing(tmp_path, f)).all()
+        (entry,) = report["bodies"]["not_judged"]
+        assert (entry["why"], entry["line"]) == (NO_WATER_ALONG, {"painted_along": pytest.approx(along, abs=0.012)})
+        assert report["bodies"]["repainted"] == []
+
+
+class _Flat:
+    """A drawing for lost_without_model called by hand: a picture, shown everywhere."""
+
+    def __init__(self, picture):
+        self.picture = picture
+
+    def shown(self, x0, y0, w, h):
+        return np.ones((h, w), bool)
+
+    def region(self, x0, y0, w, h):
+        return self.picture[y0:y0 + h, x0:x0 + w]
+
+
+def _judge_line(g, water, picture, keep=None, canopy=None):
+    """lost_without_model for one body in a window that is the whole picture."""
+    rp = _script("10_repaint_water.py")
+    h, w = water.shape
+    assert h == w
+    keep = np.zeros((h, w), bool) if keep is None else keep
+    return rp.lost_without_model([g], lambda models: [(m[0], 0, 0, w, keep, water) for m in models], _Flat(picture),
+                                 lambda x0, y0, w, h: np.zeros((h, w), bool) if canopy is None else canopy)
+
+
+def test_a_line_is_judged_from_three_quarters_of_it():
+    # To the pixel: a bed of 100 columns as the repaint rasters it, a path the drawing drew on it, and one long
+    # crumb of painted water 2 px across from the bed's left end. With 58 columns of crumb the painted water lies
+    # along 74 of the bed's columns (16 px beyond its end), with 59 along 75: three quarters are enough
+    g = box(10, 30, 109, 36)
+    inside = waterpaint.rasterize_view(g, 0, 0, 1.0, 160, 160)
+    assert int(inside.any(axis=0).sum()) == 100 and inside[30:36, 10:110].all()
+    picture = np.full((160, 160, 3), GROUND, np.uint8)
+    picture[inside] = PATH_GREY
+    for length, share in ((58, 0.74), (59, 0.75)):
+        water = _masks((10, 32, 10 + length, 34), shape=(160, 160))
+        judged, few, lines = _judge_line(g, water, picture)
+        if share >= 0.75:
+            ((body, entry, lost),) = judged
+            assert body is g and lost and few == [] and entry["line"] == {"painted_along": share, "drawn_along": 1.0}
+            # the third list: the lost line with what the drawing drew in its place, as pieces_in_view takes it
+            ((line, x0, y0, mask, seen),) = lines
+            assert line is g and (x0, y0, seen) == (0, 0, 2 * length) and (mask == inside).all()
+        else:
+            assert judged == [] and lines == [] and [(e["why"], e["line"]) for e in few] == [
+                (NO_WATER_ALONG, {"painted_along": share})]
+
+
+def test_a_drawn_line_is_taken_from_three_quarters_of_the_brook():
+    # To the pixel, the same bed with painted water along 98 of its columns, and a path the drawing drew from
+    # the bed's left end only: 58 columns of path run along 74 columns of the bed (a dash: left as drawn), 59
+    # along 75 (recoloured). Three of the four crumbs lie on the path, so its grey is the colour the drawing
+    # has where the render shows the water
+    g = box(10, 30, 109, 36)
+    inside = waterpaint.rasterize_view(g, 0, 0, 1.0, 160, 160)
+    water = _masks((12, 32, 26, 34), (30, 32, 44, 34), (48, 32, 62, 34), (96, 32, 108, 34), shape=(160, 160))
+    for length, share in ((58, 0.74), (59, 0.75)):
+        path = inside & (np.arange(160) < 10 + length)[None, :]
+        picture = np.full((160, 160, 3), GROUND, np.uint8)
+        picture[path] = PATH_GREY
+        judged, few, lines = _judge_line(g, water, picture)
+        told = {"painted_along": 0.98, "drawn_along": share}
+        if share >= 0.75:
+            ((_, entry, lost),) = judged
+            ((_, _, _, mask, _),) = lines
+            assert lost and few == [] and entry["line"] == told and (mask == path).all()
+        else:
+            assert judged == [] and lines == [] and [(e["why"], e["line"]) for e in few] == [(NO_LINE_DRAWN, told)]
+
+
+def test_a_lost_line_is_taken_as_far_as_8_px_beyond_its_polygon():
+    # The model draws a thing wider than the map has it, and a few px beside. A path that leaves the brook (here
+    # at a right angle, 7 px across) is the brook's for 8 px from the polygon and a path from there on
+    g = box(10, 30, 110, 36)
+    inside = waterpaint.rasterize_view(g, 0, 0, 1.0, 160, 160)
+    bottom = int(np.nonzero(inside.any(axis=1))[0].max())  # the polygon's last row as it is rastered
+    picture = np.full((160, 160, 3), GROUND, np.uint8)
+    picture[inside] = PATH_GREY
+    picture[bottom + 1:100, 60:67] = PATH_GREY
+    water = _masks((12, 32, 26, 34), (40, 32, 54, 34), (68, 32, 82, 34), (96, 32, 108, 34), shape=(160, 160))
+    judged, few, lines = _judge_line(g, water, picture)
+    ((_, _, _, mask, _),) = lines
+    assert (mask[:bottom + 1] == inside[:bottom + 1]).all() and mask[bottom + 1:bottom + 9, 60:67].all()
+    assert not mask[bottom + 9:].any() and int(mask.sum()) == int(inside.sum()) + 8 * 7
+
+
+def test_a_dark_line_at_the_edge_of_the_frames_is_not_cut_by_what_no_frame_shows():
+    # Where no frame shows anything a reader gives black. For a brook the drawing drew as a dark line that black
+    # is of the line's colour and an area: taken for one, it would cost the line its last 16 px before the edge
+    g = box(10, 30, 110, 36)
+    inside = waterpaint.rasterize_view(g, 0, 0, 1.0, 160, 160)
+    water = _masks((12, 32, 26, 34), (40, 32, 54, 34), (68, 32, 82, 34), (96, 32, 108, 34), shape=(160, 160))
+    rp = _script("10_repaint_water.py")
+
+    class Half(_Flat):
+        def shown(self, x0, y0, w, h):
+            out = np.zeros((h, w), bool)
+            out[:, :80] = True
+            return out
+
+    picture = np.zeros((160, 160, 3), np.uint8)
+    picture[:, :80] = GROUND
+    picture[inside & (np.arange(160) < 80)[None, :]] = (9, 10, 12)
+    judged, few, lines = rp.lost_without_model(
+        [g], lambda models: [(m[0], 0, 0, 160, np.zeros((160, 160), bool), water) for m in models], Half(picture),
+        lambda x0, y0, w, h: np.zeros((h, w), bool))
+    ((_, _, _, mask, seen),) = lines
+    shown_line = inside & (np.arange(160) < 80)[None, :]
+    assert (mask == shown_line).all() and seen == int(water[:, :80].sum())
+    ((_, entry, lost),) = judged
+    assert lost and entry["line"] == {"painted_along": 1.0, "drawn_along": 1.0} and few == []
+
+
+def test_patches_of_the_crumbs_colour_on_ground_in_two_tones_are_no_line():
+    # A drawing that drew a lawn in two tones in the brook's place: the crumbs of painted water fall on patches
+    # of one tone (20 x 7 px each, 6 px of the other tone between them), which are of "the colour the drawing
+    # has at the painted water", are no area, hold an area each, and together lie along the whole bed. They are
+    # no line: the one that runs along most runs along 52 of the bed's 100 columns. Nothing is recoloured (it
+    # would be blue patches on a lawn), and the body is named. On drawing 4, the real brook's polygon and
+    # crumbs laid over a lawn came out as 3,322 px of speckle in 5 pieces before this rule
+    g = box(10, 30, 109, 36)
+    inside = waterpaint.rasterize_view(g, 0, 0, 1.0, 160, 160)
+    patches = _masks((10, 30, 30, 37), (36, 30, 56, 37), (62, 30, 82, 37), (88, 30, 108, 37), shape=(160, 160))
+    water = _masks((12, 32, 26, 34), (38, 32, 52, 34), (64, 32, 78, 34), (90, 32, 104, 34), shape=(160, 160))
+    light, dark = (120, 150, 90), (95, 125, 70)            # a lawn's two tones, 25 counts apart
+    picture = np.full((160, 160, 3), light, np.uint8)
+    picture[patches] = dark
+    judged, few, lines = _judge_line(g, water, picture)
+    assert judged == [] and lines == []
+    assert [(e["why"], e["line"]) for e in few] == [(NO_LINE_DRAWN, {"painted_along": 1.0, "drawn_along": 0.52})]
+    # The same patches with the 6 px between them in the darker tone too: one piece from end to end, a line
+    picture[30:37, 10:108] = dark
+    judged, few, lines = _judge_line(g, water, picture)
+    ((_, entry, lost),) = judged
+    ((_, _, _, mask, _),) = lines
+    assert lost and few == [] and entry["line"] == {"painted_along": 1.0, "drawn_along": 1.0}
+    assert (mask == _masks((10, 30, 108, 37), shape=(160, 160))).all() and inside[30:36, 10:108].all()
+
+
+def test_of_what_the_drawing_drew_the_one_piece_that_runs_along_most_is_the_line_and_it_alone_is_painted():
+    rp = _script("10_repaint_water.py")
+    free = _masks((20, 30, 140, 36))                       # a line of 120 x 6 px
+    long_thin, short_wide = _masks((20, 31, 122, 34)), _masks((128, 24, 140, 38))   # 306 px along it, 168 px at its end
+    piece, share = rp.one_line(long_thin | short_wide, free)
+    assert (piece == long_thin).all() and share == rp.along_line(long_thin, free) == 0.983
+    # ... by the share it runs along, not by its size: a blob with more pixels at the line's end is not the line
+    blob = _masks((126, 20, 140, 46))                      # 364 px
+    piece, share = rp.one_line(long_thin | blob, free)
+    assert int(blob.sum()) > int(long_thin.sum()) and (piece == long_thin).all() and share == 0.983
+    # of two that run along the same share, the one with more pixels; nothing, of nothing
+    a, b = _masks((20, 30, 60, 33)), _masks((100, 30, 140, 36))
+    assert rp.along_line(a, free) == rp.along_line(b, free) and (rp.one_line(a | b, free)[0] == b).all()
+    piece, share = rp.one_line(_masks(), free)
+    assert not piece.any() and share == 0.0 and rp.one_line(long_thin, _masks())[1] == 0.0
+    # In a brook: a path drawn along the bed's first 80 columns, and beyond 6 px of open ground a short stretch
+    # of it again, each with painted water. The long one runs along three quarters and more, and it alone is
+    # recoloured: the short one is left the grey it was
+    g = box(10, 30, 109, 36)
+    water = _masks((12, 32, 26, 34), (40, 32, 54, 34), (70, 32, 84, 34), (98, 32, 106, 34), shape=(160, 160))
+    picture = np.full((160, 160, 3), GROUND, np.uint8)
+    picture[_masks((10, 30, 90, 37), (96, 30, 110, 37), shape=(160, 160))] = PATH_GREY
+    judged, few, lines = _judge_line(g, water, picture)
+    ((_, entry, lost),) = judged
+    ((_, _, _, mask, _),) = lines
+    assert lost and few == [] and (mask == _masks((10, 30, 90, 37), shape=(160, 160))).all()
+    assert entry["line"] == {"painted_along": 1.0, "drawn_along": 0.96}
+
+
+def test_a_bent_brook_takes_what_lies_8_px_beside_it_and_not_what_lies_in_its_box():
+    # A bed with a bend (an L of two arms 6 px across): the zone is the polygon grown by 8 px, not the
+    # polygon's box. A path of the line's grey that leaves the first arm inside that box is the brook's for
+    # 8 px, and a path from there on
+    g = box(10, 30, 110, 36).union(box(104, 30, 110, 110))
+    inside = waterpaint.rasterize_view(g, 0, 0, 1.0, 160, 160)
+    bottom = int(np.nonzero(inside[:, 40])[0].max())       # the first arm's last row as it is rastered
+    picture = np.full((160, 160, 3), GROUND, np.uint8)
+    picture[inside] = PATH_GREY
+    picture[bottom + 1:100, 40:47] = PATH_GREY             # the path that leaves it, inside the L's box
+    water = _masks((12, 32, 26, 34), (40, 32, 54, 34), (68, 32, 82, 34), (96, 32, 108, 34), (106, 50, 108, 64),
+                   (106, 80, 108, 94), shape=(160, 160))
+    judged, few, lines = _judge_line(g, water, picture)
+    ((_, _, _, mask, _),) = lines
+    assert mask[inside].all() and mask[bottom + 1:bottom + 9, 40:47].all() and not mask[bottom + 9:, 40:47].any()
+    assert int(mask.sum()) == int(inside.sum()) + 8 * 7 and few == []
+
+
+def test_a_line_with_one_wide_crumb_is_a_line_and_one_painted_from_end_to_end_is_an_area(tmp_path, monkeypatch):
+    # A brook of crumbs on which the build painted one pool of 5 x 5 px: its painted water holds an area. By
+    # the rule of the area it was repainted at its painted water, 185 px of specks along a path left grey (the
+    # look the rule of the line was built against). A line goes by the rule of the area only when the painted
+    # water that is an area runs along three quarters of it by itself; this one is recoloured whole, as a line
+    frames, done, report = _step_10(tmp_path, monkeypatch, _brook_in_crumbs(crumbs=CRUMBS + [(50, 60, 55, 65)]),
+                                    water_paint=True, repaint_bodies="lost")
+    f = frames[1]
+    styled = _repainted(done / f"{f.name}.png")
+    path = np.zeros((SIZE, SIZE), bool)
+    path[60:67, 20:110] = True
+    assert (styled == path).all(), "the brook with a pool on it is not the line the drawing drew in its place"
+    (body,) = report["bodies"]["repainted"]
+    assert body["line"] == {"painted_along": 1.0, "drawn_along": 1.0} and body["repainted_px"] == 630
+    assert body["render_water_px"] == 185
+    # By hand, to the pixel: a bed of 100 x 6 px with a path the drawing drew on it. Painted from end to end
+    # in a band 5 px across, it is an area along all of it and goes by the rule of the area: lost, no line,
+    # and what is repainted is its painted water (the caller's part). With the band along 58 of its columns
+    # (74 with the 16 px beyond its end) the area lies along under three quarters: a line, whose painted water
+    # lies along 0.74 of it, and is not judged; with 59 columns the area runs along 0.75: the area's rule again
+    g = box(10, 30, 109, 36)
+    inside = waterpaint.rasterize_view(g, 0, 0, 1.0, 160, 160)
+    picture = np.full((160, 160, 3), GROUND, np.uint8)
+    picture[inside] = PATH_GREY
+    for columns, area in ((100, True), (59, True), (58, False)):
+        water = _masks((10, 31, 10 + columns, 36), shape=(160, 160))
+        judged, few, lines = _judge_line(g, water, picture)
+        if area:
+            ((_, entry, lost),) = judged
+            assert lost and lines == [] and few == [] and "line" not in entry and entry["render_water_px"] == 5 * columns
+        else:
+            assert judged == [] and lines == [] and [(e["why"], e["line"]) for e in few] == [
+                (NO_WATER_ALONG, {"painted_along": 0.74})]
+
+
+def test_a_wide_bed_with_crumbs_along_it_is_no_line():
+    # 100 x 16 px without a colour model (a bed mapped with its banks that does not read as one surface): a
+    # square of 15 px fits into it, so it is judged as it was, by whether its painted water is an area
+    g = box(10, 30, 110, 46)
+    picture = np.full((160, 160, 3), GROUND, np.uint8)
+    picture[36:43, 10:110] = PATH_GREY
+    crumbs = _masks((12, 38, 26, 40), (40, 38, 54, 40), (68, 38, 82, 40), (96, 38, 108, 40), shape=(160, 160))
+    judged, few, lines = _judge_line(g, crumbs, picture)
+    assert judged == [] and lines == [] and [e["why"] for e in few] == [NO_AREA] and "line" not in few[0]
+    judged, few, lines = _judge_line(box(10, 30, 110, 44), crumbs, picture)  # 14 px across: a line
+    assert [lost for _, _, lost in judged] == [True] and len(lines) == 1 and few == []
+
+
+@pytest.mark.parametrize("bed, crumbs, path, line", [
+    ((20, 58, 110, 69), CRUMBS, PATH, True),                                 # 90 x 11 px
+    ((20, 58, 79, 69), CRUMBS[:2], (20, 60, 79, 67), True),                  # 59 x 11: its circle is 60.02 px across
+    ((20, 58, 78, 69), CRUMBS[:2], (20, 60, 78, 67), False),                 # 58 x 11: 59.03, no line: too short
+])
+def test_a_line_is_60_px_long_or_more(tmp_path, monkeypatch, bed, crumbs, path, line):
+    # What is no line stays what it was: a body whose painted water is no area, not judged (Media's right basin:
+    # 224 px on the map, 27 px long, a sliver of 45 px of painted water). (How wide a line may be:
+    # test_which_mapped_water_is_a_line, test_a_wide_bed_with_crumbs_along_it_is_no_line.)
+    frames, done, report = _step_10(tmp_path, monkeypatch, _brook_in_crumbs(bed=bed, crumbs=crumbs, path=path),
+                                    water_paint=True, repaint_bodies="lost")
+    f = frames[1]
+    styled = _repainted(done / f"{f.name}.png")
+    if line:
+        assert int(styled.sum()) == 7 * (path[2] - path[0]) and "line" in report["bodies"]["repainted"][0]
+    else:
+        assert not styled.any() and (_rgb(done / f"{f.name}.png") == _drawing(tmp_path, f)).all()
+        (entry,) = report["bodies"]["not_judged"]
+        assert entry["why"] == NO_AREA and "line" not in entry
+
+
+def test_which_mapped_water_is_a_line():
+    rp = _script("10_repaint_water.py")
+    assert (rp.LINE_MAX_WIDTH_PX, rp.LINE_MIN_LENGTH_PX) == (15, 60)
+    assert rp.is_line(box(0, 0, 90, 11)) and rp.is_line(box(0, 0, 14, 300)) and rp.is_line(box(0.5, 0.5, 60.5, 3.5))
+    assert not rp.is_line(box(0, 0, 90, 15)) and not rp.is_line(box(0, 0, 15, 300))  # 15 px across
+    assert not rp.is_line(box(0, 0, 58, 11)) and not rp.is_line(box(0, 0, 21, 17))   # short: a basin
+    assert not rp.is_line(box(0, 0, 40, 40))
+    # a brook with a pool in it 15 px across is no line; one that winds is one, however little of its box it
+    # fills, and so is one that runs diagonally 9 px across (no square of 15 px fits into it)
+    assert not rp.is_line(box(0, 0, 200, 6).union(box(90, 0, 105, 15)))
+    assert rp.is_line(box(0, 0, 200, 6).union(box(90, 0, 104, 14)))
+    winding = Polygon([(0, 0), (100, 0), (100, 100), (0, 100), (0, 94), (94, 94), (94, 6), (0, 6)])
+    assert rp.is_line(winding)
+    diagonal = Polygon([(0, 0), (13, 0), (213, 200), (200, 200)])
+    assert rp.is_line(diagonal)
+
+
+def _masks(*boxes, shape=(80, 160)):
+    m = np.zeros(shape, bool)
+    for x0, y0, x1, y1 in boxes:
+        m[y0:y1, x0:x1] = True
+    return m
+
+
+def test_how_much_of_a_line_a_mask_runs_along():
+    rp = _script("10_repaint_water.py")
+    assert (rp.LINE_EVIDENCE_PX, rp.LINE_MIN_ALONG) == (16, 0.75)
+    free = _masks((20, 30, 120, 36))  # a line of 100 x 6 px
+    assert rp.along_line(_masks((20, 32, 23, 34)), free) == 0.19    # a crumb at its end reaches 16 px: 19 columns
+    assert rp.along_line(_masks((60, 32, 63, 34)), free) == 0.35    # one in the middle, 16 px to each side
+    assert rp.along_line(_masks((20, 32, 23, 34), (55, 32, 58, 34), (90, 32, 93, 34)), free) == 0.89
+    assert rp.along_line(_masks((20, 51, 120, 52)), free) == 0.167  # a line 16 px below: beside its last row only
+    assert rp.along_line(_masks((20, 52, 120, 53)), free) == 0.0    # 17 px below
+    assert rp.along_line(_masks(), free) == 0.0 and rp.along_line(free, _masks()) == 0.0
+
+
+GROUND, PATH_GREY, ROAD_GREY, SHADE = (157, 131, 106), (122, 123, 122), (129, 129, 129), (143, 127, 101)
+
+
+def _line_drawing(shape=(80, 160)):
+    return np.full((*shape, 3), GROUND, np.uint8)
+
+
+def test_the_line_the_drawing_drew_in_a_brooks_place():
+    # Media's colours: a path of grey on the open ground, the brook's painted water in crumbs on it
+    rp = _script("10_repaint_water.py")
+    assert (rp.LINE_TOL, rp.LINE_REACH_PX, rp.LINE_AREA_REACH_PX) == (16, 8, 16)
+    water = _masks((30, 32, 40, 34), (70, 32, 80, 34), (110, 32, 120, 34))
+    zone, none = _masks((12, 22, 148, 44)), _masks()  # the polygon (20..140, 30..36) grown by 8 px
+    path = _masks((20, 30, 140, 37))
+    drawing = _line_drawing()
+    drawing[path] = PATH_GREY
+    assert (rp.drawn_line(water, drawing, zone, none) == path).all()
+    # the model draws a thing wider than the map has it, and a few px beside: what of the path lies outside the
+    # polygon is taken with it as far as the zone reaches (8 px), and no further: a path that leaves the brook
+    # stays a path from there on
+    for rows in ((30, 44), (23, 37)):  # 14 px across: 7 px below the polygon, 7 above it
+        wide = _masks((20, rows[0], 140, rows[1]))
+        beside = _line_drawing()
+        beside[wide] = PATH_GREY
+        assert (rp.drawn_line(water, beside, zone, none) == wide).all(), rows
+    leaving = _masks((20, 30, 140, 37), (60, 37, 67, 80))
+    beside = _line_drawing()
+    beside[leaving] = PATH_GREY
+    got = rp.drawn_line(water, beside, zone, none)
+    assert (got == (leaving & zone)).all() and got[37:44, 60:67].all() and not got[44:].any()
+    # the path the model drew where the render has no painted water at all (7 px beside it) is not the brook's:
+    # what the drawing has in the water's place is then the open ground
+    apart = _line_drawing()
+    apart[_masks((20, 37, 140, 44))] = PATH_GREY
+    assert not rp.drawn_line(water, apart, zone, none).any()
+    # a pixel within 16 counts of the path's colour is of the path, one 16 off is not: the path's antialiased
+    # edge goes with it, the shaded ground beside it (21 off) does not
+    edged = drawing.copy()
+    edged[29, 20:140] = (137, 123, 122)   # 15 off
+    edged[37, 20:140] = (138, 123, 122)   # 16 off
+    edged[38:44, 20:140] = SHADE
+    got = rp.drawn_line(water, edged, zone, none)
+    assert got[29, 20:140].all() and not got[37:].any() and int(got.sum()) == 120 * 8
+    # never on the never-repaint mask (a building across the path), and what lies beyond it is joined to the
+    # painted water there or not at all
+    wall = _masks((90, 0, 100, 80))
+    got = rp.drawn_line(water, drawing, zone, wall)
+    assert not got[wall].any() and (got == (path & ~wall)).all()
+    got = rp.drawn_line(_masks((30, 32, 40, 34)), drawing, zone, wall)
+    assert (got == _masks((20, 30, 90, 37))).all()
+    # a drawing that drew the open ground in the brook's place has no line: the ground is an area everywhere
+    assert not rp.drawn_line(water, _line_drawing(), zone, none).any()
+    assert not rp.drawn_line(none, drawing, zone, none).any()
+
+
+def test_a_road_in_the_paths_colour_is_no_brook():
+    # Media's brook ends along a road that the model drew in the path's grey, 25 px across and more. Where the
+    # line's colour is an area (a square of 15 px fits into it) nothing is painted, nor within 16 px of it
+    rp = _script("10_repaint_water.py")
+    water = _masks((30, 32, 40, 34), (70, 32, 80, 34), (110, 32, 120, 34), (150, 32, 156, 34))
+    zone, none = _masks((12, 22, 160, 44)), _masks()
+    drawing = _line_drawing()
+    drawing[_masks((20, 30, 140, 37))] = PATH_GREY
+    drawing[_masks((140, 10, 160, 70))] = ROAD_GREY  # the road, 20 px across, 7 counts off the path's grey
+    got = rp.drawn_line(water, drawing, zone, none)
+    assert (got == _masks((20, 30, 124, 37))).all(), "the brook runs up to 16 px from the road, and not onto it"
+    # a road 14 px across is a line as the path is, and goes with it as far as the zone reaches
+    narrow = _line_drawing()
+    narrow[_masks((20, 30, 140, 37))] = PATH_GREY
+    narrow[_masks((140, 10, 154, 70))] = ROAD_GREY
+    got = rp.drawn_line(water, narrow, zone, none)
+    assert (got == (_masks((20, 30, 140, 37), (140, 10, 154, 70)) & zone)).all()
+    # the pool at a brook's head, 12 px across, is the brook's
+    pool = _line_drawing()
+    pool[_masks((20, 30, 140, 37), (20, 26, 32, 38))] = PATH_GREY
+    assert (rp.drawn_line(water, pool, zone, none) == _masks((20, 30, 140, 37), (20, 26, 32, 38))).all()
+    # Media's road is an area OUTSIDE the zone and reaches into it as a lobe under 15 px across: whether the
+    # colour is an area is asked of the whole view, not of the zone. Here the road lies 6 px below the zone
+    # (rows 50 to 80) and a lobe of it 10 px across runs up into the path. Nothing within 16 px of the road is
+    # painted: not the lobe, and not the path's lower rows where they come that near
+    water = _masks((30, 32, 40, 34), (70, 32, 80, 34), (110, 32, 120, 34))
+    zone = _masks((12, 22, 148, 44))
+    lobed = _line_drawing()
+    lobed[_masks((20, 30, 140, 37))] = PATH_GREY
+    road = _masks((100, 50, 160, 80))
+    lobed[road | _masks((120, 37, 130, 50))] = ROAD_GREY
+    got = rp.drawn_line(water, lobed, zone, none)
+    near_the_road = waterpaint.spread(road, rp.LINE_AREA_REACH_PX)
+    assert near_the_road[36, 100] and near_the_road[43, 125] and not near_the_road[33, 100] and not near_the_road[36, 80]
+    assert not got[near_the_road].any(), "painted within 16 px of an area of the line's colour that lies outside the zone"
+    assert (got == (_masks((20, 30, 140, 37)) & ~near_the_road)).all() and got[30:37, 20:80].all() and got[30:34, 84:140].all()
+
+
+def test_of_a_drawn_line_only_the_pieces_that_hold_an_area_are_painted():
+    # Behind a building the path goes on 4 px wide, with painted water on it: a sliver, no brook
+    rp = _script("10_repaint_water.py")
+    water = _masks((30, 32, 40, 34), (70, 32, 80, 34), (110, 32, 120, 34))
+    zone, wall = _masks((12, 22, 148, 44)), _masks((90, 0, 100, 80))
+    drawing = _line_drawing()
+    drawing[_masks((20, 30, 90, 37), (100, 31, 140, 35))] = PATH_GREY
+    assert (rp.drawn_line(water, drawing, zone, wall) == _masks((20, 30, 90, 37))).all()
+    drawing[_masks((100, 31, 140, 36))] = PATH_GREY  # 5 px wide: an area
+    assert (rp.drawn_line(water, drawing, zone, wall) == _masks((20, 30, 90, 37), (100, 31, 140, 36))).all()
+
+
+def test_a_line_the_drawing_drew_along_under_three_quarters_of_the_brook_is_a_dash_and_is_left(tmp_path, monkeypatch):
+    # The drawing has the path along the bed's first 45 columns only, open ground beyond: recoloured it would be
+    # a dash of blue where the render shows a brook from end to end. With 58 columns the line runs along three
+    # quarters of the bed and more (the path's end reaches 16 px further; the shares to a hundredth, as the
+    # bed's outline is a matter of the raster)
+    for columns, share, painted in ((45, 0.68, False), (58, 0.82, True)):
+        scene = _brook_in_crumbs(path=(20, 60, 20 + columns, 67))
+        frames, done, report = _step_10(tmp_path / str(columns), monkeypatch, scene, water_paint=True,
+                                        repaint_bodies="lost")
+        f = frames[1]
+        styled = _repainted(done / f"{f.name}.png")
+        if painted:
+            assert int(styled.sum()) == 7 * columns and styled[60:67, 20:20 + columns].all()
+            assert report["bodies"]["repainted"][0]["line"] == {"painted_along": 1.0,
+                                                                 "drawn_along": pytest.approx(share, abs=0.012)}
+        else:
+            assert not styled.any() and report["bodies"]["repainted"] == []
+            (entry,) = report["bodies"]["not_judged"]
+            assert (entry["why"], entry["line"]) == (NO_LINE_DRAWN, {"painted_along": 1.0,
+                                                                     "drawn_along": pytest.approx(share, abs=0.012)})
+
+
+def test_a_brook_across_a_frame_border_is_one_line(tmp_path, monkeypatch):
+    # A bed of 110 x 11 px, 68 px of its length in the first kept frame and 42 in the second, with a path the
+    # drawing drew from end to end. The line is found once, whole, and each frame gets its part of it: no gap
+    # and no step at the border
+    crumbs = [(64, 62, 78, 65), (86, 63, 100, 66), (108, 62, 122, 65), (130, 63, 144, 66), (152, 62, 166, 65)]
+    scene = _brook_in_crumbs(bed=(60, 58, 170, 69), crumbs=crumbs, path=(60, 60, 170, 67), at=0, river=False)
+    frames, done, report = _step_10(tmp_path, monkeypatch, scene, water_paint=True, repaint_bodies="lost")
+    a, b = frames[0], frames[1]
+    assert (b.x0, b.y0) == (a.x0 + SIZE, a.y0)
+    left, right = _repainted(done / f"{a.name}.png"), _repainted(done / f"{b.name}.png")
+    assert left[60:67, 60:].all() and int(left.sum()) == 7 * 68
+    assert right[60:67, :42].all() and int(right.sum()) == 7 * 42
+    (body,) = report["bodies"]["repainted"]
+    assert body["repainted_px"] == 7 * 110 and body["frames"] == [a.name, b.name]
+    assert body["line"] == {"painted_along": 1.0, "drawn_along": 1.0} and body["render_water_px"] == 210
+    mosaic = _rgb(done / "mosaic.png")
+    assert _is(mosaic, waterpaint.WATER_STYLE["base"])[a.row * SIZE + 60:a.row * SIZE + 67,
+                                                       a.col * SIZE + 60:a.col * SIZE + 170].all()
+
+
+def _tree_at_50(frames, cam):
+    """A tree of the scene whose ball covers the first kept-after frame's columns 30 to 70 round row 64:
+    ([e, n, radius] for the scene file, its canopy as a mask of that frame)."""
+    f = frames[1]
+    e, n = cam.screen_to_ground([f.x0 + 50.0], [f.y0 + 64.0], 1.5 + 1.1 * 20.0)  # a ball of 20 m, seen at 50, 64
+    tree = [float(e[0]), float(n[0]), 20.0]
+    discs = waterpaint.tree_discs([tree], cam, *mosaic_origin(frames))
+    return tree, waterpaint.tree_mask(discs, f.col * SIZE, f.row * SIZE, SIZE, SIZE)
+
+
+def test_a_brook_is_judged_by_what_is_free_of_canopies_and_buildings_and_never_painted_on_a_building(tmp_path,
+                                                                                                     monkeypatch):
+    # A tree of the scene stands over the bed's first 36 columns (its ball covers columns 30 to 70) and a
+    # building stands across its end (its silhouette in columns 100 to 110, grown by 2 px as the repaint always
+    # grows it). The render shows no painted water under either. What is free of them, columns 71 to 97, is
+    # the measure of both shares: the two dashes of painted water lie along all of it, and so does the path the
+    # drawing drew between the tree as it drew it and the building. That path is recoloured as drawn, also
+    # under the rendered canopy's rim (the model draws its trees where the render has them, and what it shows
+    # as the path there is the path), and never on the silhouette
+    def scene(tmp_path, frames, frame, cam):
+        _brook_in_crumbs(bed=(34, 58, 110, 69), path=(34, 60, 110, 67), crumbs=[(72, 62, 80, 65), (84, 63, 92, 66)])(
+            tmp_path, frames, frame, cam)
+        f = frames[1]
+        tree, _ = _tree_at_50(frames, cam)
+        (waterpaint.water_bodies_path({"name": "t"}).parent / "t_scene.json").write_text(json.dumps({"trees": [tree]}))
+        mask = np.zeros((SIZE, SIZE), np.uint8)
+        mask[50:80, 100:110] = 255
+        Image.fromarray(mask).save(tmp_path / "output" / "t" / "masks" / f"{f.name}.png")
+        redraws = tmp_path / "output" / "t" / "redraws" / "run1"
+        _fill(redraws, frames, _at(f, 16, 44, 66, 84), (60, 130, 50))    # the tree as the model drew it, on the path
+        _fill(redraws, frames, _at(f, 100, 50, 110, 60), (150, 60, 50))  # the building as it drew it: the path runs
+        _fill(redraws, frames, _at(f, 100, 67, 110, 80), (150, 60, 50))  # through where the render has its wall
+
+    frames, done, report = _step_10(tmp_path, monkeypatch, scene, water_paint=True, repaint_bodies="lost")
+    f = frames[1]
+    drawing, after, styled = _drawing(tmp_path, f), _rgb(done / f"{f.name}.png"), _repainted(done / f"{f.name}.png")
+    path = _is(drawing, PAVING)
+    assert path[60:67, 66:110].all() and not path[60:67, :66].any()  # the path as drawn: from the tree to the bed's end
+    frame, cam, _ = _lattice()
+    _, canopy = _tree_at_50(frames, cam)
+    assert canopy[60:67, 30:71].all() and not canopy[60:67, :28].any() and not canopy[60:67, 73:].any()
+    # all that the drawing shows as the path, off the grown silhouette (columns 98 to 111): one stretch from the
+    # tree as the model drew it, under the rendered ball, to the building
+    expected = np.zeros((SIZE, SIZE), bool)
+    expected[60:67, 66:98] = True
+    assert (styled == expected).all() and path[expected].all()
+    assert (expected & canopy).sum() >= 14, "nothing of the path under the rendered canopy's rim was tried"
+    assert (after[~styled] == drawing[~styled]).all()
+    (body,) = report["bodies"]["repainted"]
+    assert body["render_water_px"] == 2 * 8 * 3 and body["repainted_px"] == int(expected.sum()) == 32 * 7
+    # both shares are of the bed where it is free of the ball and the silhouette
+    assert body["line"] == {"painted_along": 1.0, "drawn_along": 1.0}
+
+
+def test_a_brook_that_a_tree_and_a_building_cut_into_three_short_stretches_is_no_one_line_and_is_left(tmp_path,
+                                                                                                    monkeypatch):
+    # The tree stands over the bed's middle and the building across it further on: what the drawing shows of the
+    # path is three stretches of 12 and 13 columns, each with painted water of its own. Together they lie
+    # along all that is free of the ball and the silhouette (34 columns); the one that runs along most runs
+    # along 12 of them. Three dashes are no brook: nothing is recoloured, and the report says why. (Until the
+    # review of round P2 all three were recoloured.)
+    def scene(tmp_path, frames, frame, cam):
+        _brook_in_crumbs(crumbs=[(20, 62, 28, 65), (72, 62, 80, 65), (100, 63, 110, 66)])(tmp_path, frames, frame, cam)
+        f = frames[1]
+        tree, _ = _tree_at_50(frames, cam)
+        (waterpaint.water_bodies_path({"name": "t"}).parent / "t_scene.json").write_text(json.dumps({"trees": [tree]}))
+        mask = np.zeros((SIZE, SIZE), np.uint8)
+        mask[50:80, 84:96] = 255
+        Image.fromarray(mask).save(tmp_path / "output" / "t" / "masks" / f"{f.name}.png")
+        redraws = tmp_path / "output" / "t" / "redraws" / "run1"
+        _fill(redraws, frames, _at(f, 33, 44, 70, 84), (60, 130, 50))  # the tree as the model drew it, on the path
+        _fill(redraws, frames, _at(f, 84, 50, 96, 60), (150, 60, 50))  # the building as it drew it: the path runs
+        _fill(redraws, frames, _at(f, 84, 67, 96, 80), (150, 60, 50))  # through where the render has its wall
+
+    frames, done, report = _step_10(tmp_path, monkeypatch, scene, water_paint=True, repaint_bodies="lost")
+    f = frames[1]
+    drawing = _drawing(tmp_path, f)
+    path = _is(drawing, PAVING)
+    assert path[60:67, 20:33].all() and path[60:67, 70:110].all() and not path[60:67, 33:70].any()
+    assert (_rgb(done / f"{f.name}.png") == drawing).all(), "a dash of the brook was recoloured"
+    assert report["bodies"]["repainted"] == [] and report["bodies"]["left_as_drawn"] == []
+    (entry,) = report["bodies"]["not_judged"]
+    assert entry["why"] == NO_LINE_DRAWN and entry["render_water_px"] == 3 * 8 * 3 + 6
+    assert entry["line"] == {"painted_along": 1.0, "drawn_along": pytest.approx(12 / 34, abs=0.012)}
+
+
+@pytest.mark.parametrize("road, one_line", [("ROAD_GREY", True), ("ROAD", False)])
+def test_nothing_of_a_lost_line_is_painted_in_a_bridge_band(tmp_path, monkeypatch, road, one_line):
+    # test_nothing_of_a_lost_body_without_a_colour_model_is_painted_in_a_bridge_band, for a brook in crumbs that
+    # the model drew as a grey path, under a street it drew as a grey road 14 px across.
+    # The road in the path's grey family (ROAD_GREY: within the line's tolerance): path and road are one line,
+    # which runs through the band; it is recoloured on both sides of the band and nowhere in it.
+    # The road in another grey (ROAD, 17 counts off): the road cuts the drawn path into two stretches of 43
+    # columns, neither of which runs along three quarters of the bed. No one line: nothing is recoloured, in
+    # the band or beside it, and the brook is named. (Until the review of round P2 both stretches were.)
+    crumbs = [(18, 63, 32, 66), (40, 62, 54, 65), (74, 63, 88, 66), (96, 62, 110, 65)]
+    grey = {"ROAD_GREY": ROAD_GREY, "ROAD": ROAD}[road]
+
+    def scene(tmp_path, frames, frame, cam):
+        _fetched(_brook_in_crumbs(bed=(14, 58, 114, 69), crumbs=crumbs, path=(14, 60, 114, 67), at=0, river=False))(
+            tmp_path, frames, frame, cam)
+        _street_over(tmp_path, frames, frame, cam, 64)
+        _fill(tmp_path / "output" / "t" / "redraws" / "run1", frames, _at(frames[0], 57, 0, 71, SIZE), grey)
+
+    frames, done, report = _step_10(tmp_path, monkeypatch, scene, water_paint=True, repaint_river=False,
+                                    repaint_bodies="lost", bridge_bands=True)
+    rp = _script("10_repaint_water.py")
+    f = frames[0]
+    frame, cam, _ = _lattice()
+    band = rp.protected(rp.bridges_for({"name": "t", "bridge_bands": True}, frame, cam, *mosaic_origin(frames)),
+                        f.col * SIZE, f.row * SIZE, SIZE)
+    assert band[60:67, 58:70].all()
+    drawing, after, styled = _drawing(tmp_path, f), _rgb(done / f"{f.name}.png"), _repainted(done / f"{f.name}.png")
+    assert (after[band] == drawing[band]).all(), "something was painted in the bridge band"
+    if one_line:
+        assert styled[60:67, 14:50].all() and styled[60:67, 80:114].all()
+        assert not styled[:60].any() and not styled[67:].any()
+        (body,) = report["bodies"]["repainted"]
+        assert body["line"] == {"painted_along": 1.0, "drawn_along": 1.0}
+        assert body["repainted_px"] == int(styled.sum()) == report["water_px_repainted"]
+    else:
+        assert not styled.any() and (after == drawing).all() and report["bodies"]["repainted"] == []
+        (entry,) = report["bodies"]["not_judged"]
+        assert (entry["why"], entry["line"]) == (NO_LINE_DRAWN, {"painted_along": 1.0,
+                                                                 "drawn_along": pytest.approx(0.59, abs=0.012)})
 
 
 def test_a_body_with_a_colour_model_is_judged_by_its_painted_water_however_narrow(tmp_path, monkeypatch):
@@ -1888,18 +2584,20 @@ def test_a_body_without_a_colour_model_is_judged_by_what_the_frames_of_the_drawi
             out[2:7, 2:min(8, self.columns)] = DRAWN_WATER
             return out
 
-    judged, few = rp.lost_without_model([g], windows_of, Drawing(), lambda x0, y0, w, h: np.zeros((h, w), bool))
+    judged, few, lines = rp.lost_without_model([g], windows_of, Drawing(),
+                                               lambda x0, y0, w, h: np.zeros((h, w), bool))
     ((body, entry, lost),) = judged
     assert asked == [(g.wkb, rp.PAINT_ALONE)] and body is g and few == [] and not lost
+    assert lines == []  # (the third list: the lost lines, each with what the drawing drew in its place; none here)
     assert entry == {"area_px": 100, "bbox": [2, 2, 22, 7], "render_water_px": 50, "drawn_as_water": 0.6,
                      "water_by": "paint", "colour_model": False, "drawn_in_polygon_px": 30}
     # and whether its water is an area is a matter of what the frames show too: with 4 of its columns in a frame
     # (20 px of painted water, 4 px wide) the body is not judged, though the render has it 5 px wide beyond
     cut = Drawing()
     cut.columns = 6
-    judged, few = rp.lost_without_model([g], windows_of, cut, lambda x0, y0, w, h: np.zeros((h, w), bool))
-    assert judged == [] and few == [{"area_px": 100, "bbox": [2, 2, 22, 7], "render_water_px": 20, "drawn_as_water": 1.0,
-                                     "why": NO_AREA}]
+    judged, few, lines = rp.lost_without_model([g], windows_of, cut, lambda x0, y0, w, h: np.zeros((h, w), bool))
+    assert judged == [] and lines == [] and few == [
+        {"area_px": 100, "bbox": [2, 2, 22, 7], "render_water_px": 20, "drawn_as_water": 1.0, "why": NO_AREA}]
 
 
 def test_water_the_drawing_drew_beside_a_bodys_polygon_is_not_the_bodys():
@@ -1925,11 +2623,11 @@ def test_water_the_drawing_drew_beside_a_bodys_polygon_is_not_the_bodys():
                 out[10:10 + rows_drawn, 10:30] = DRAWN_WATER
                 return out
 
-        judged, few = rp.lost_without_model(
+        judged, few, lines = rp.lost_without_model(
             [g], lambda models: [(m[0], 0, 0, 40, np.zeros((40, 40), bool), water) for m in models], Drawing(),
             lambda x0, y0, w, h: np.zeros((h, w), bool))
         ((_, entry, lost),) = judged
-        assert few == [] and entry["render_water_px"] == 100
+        assert few == [] and lines == [] and entry["render_water_px"] == 100
         return entry["drawn_in_polygon_px"], entry["drawn_as_water"], lost
 
     assert judge(0) == (0, 0.0, True)

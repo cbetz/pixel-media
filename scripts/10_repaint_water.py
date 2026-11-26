@@ -40,7 +40,10 @@ Two ways through, chosen by frame_by_frame(cfg):
   where the build paints its water a body's water is the painted water the
   render shows of it, by_the_paint, and a body without a colour model, a
   small pool, is judged by that water too where the render shows it as an
-  area: lost_without_model; of each repainted body the report also says
+  area: lost_without_model; a brook, a line the render shows painted
+  water along in crumbs, is repainted where the drawing drew one
+  continuous line in its place: drawn_line, one_line; of each repainted
+  body the report also says
   how much of its water the drawing drew in any blue tint, and the run
   names those to look at, which may be water drawn in a blue the test
   does not take: TINT);
@@ -609,9 +612,12 @@ def repaints_bodies(cfg):
     keeps the model's water as False does and repaints those bodies alone
     (lost_bodies). A body without a colour model stays as drawn, as it
     always did, in every setting but "lost", which judges it too where the
-    build paints its water and the render shows that water as an area
-    (lost_without_model). In every case the invented-water pass runs and
-    takes every mapped body for water the map has."""
+    build paints its water and the render shows that water as an area, or
+    along a line (lost_without_model; a lost line, a brook, is repainted
+    where the drawing drew one continuous line in its place: drawn_line,
+    one_line). In every case
+    the invented-water pass runs and takes every mapped body for water the
+    map has."""
     value = cfg.get("repaint_bodies", True)
     if value is True or value is False or (isinstance(value, str) and value in ("grow", "lost")):
         return value
@@ -1128,6 +1134,170 @@ NO_AREA = (f"no colour model, and no painted water in the render that a square o
            "fits into")
 
 
+# "lost" and a brook (round P2, Nov. 26). The rule of the area left Media's brook a grey path: mapped in the fetched
+# water file, 4,444 px of polygon some 790 px long and 5.6 px across, shown by the render as a dark blue line
+# 3 px across of which 243 px in 29 crumbs are in the painted colours, and drawn by the styled model as a path
+# of one grey (122/123/122 at the median where the render has the painted water), some 6 px across, where the
+# render has the brook. Three ways to give it back were tried on that drawing (trial of Nov. 26, the stages
+# water_brook1 to water_brook3 of the run qwen_joint_light8_media_r16_v1_t4_inside):
+# - the crumbs grown through a looser test of the paint's colours inside the polygon: 1,202 px in 11 dashes
+#   at 16 counts off the paint's line, 3,001 px in 3 pieces at 32, in either case a blue line 3 to 4 px across
+#   inside the grey path: dashes, or a brook with the path's grey beside it;
+# - the polygon itself, off buildings and rendered canopies (4,012 px): one brook, with the polygon's outline
+#   where the drawing has the path's, so slivers of the grey path beside the blue, an arm of blue over the open
+#   ground where the drawing has none, and one along the edge of a road;
+# - what the drawing drew in the brook's place, recoloured: one brook of 3,714 px in the model's own hand.
+# The third is built. A body without a colour model whose painted water is no area is judged all the same when
+# it is a line the render shows painted water along:
+# - a line (is_line): nowhere LINE_MAX_WIDTH_PX across (no square of that side fits into its polygon), and at
+#   least LINE_MIN_LENGTH_PX long (the smallest circle round it is that much across). Media's brook: no square
+#   of 13 px fits into it, and its circle is 411 px across. The right basin of the pair (224 px on the map,
+#   a circle of 21 px, a sliver of 45 px of painted water beside a canopy) is no line and stays as it was,
+#   not judged, and the left one (183 px) is no body: a basin is no brook, and a stretch of some 20 px of
+#   whatever the drawing has in its place, recoloured, would be a mark;
+# - painted water along it (along_line): at least LINE_MIN_ALONG of the polygon, where a frame shows it off
+#   the never-repaint mask and the rendered canopies, lies within LINE_EVIDENCE_PX of painted water. The
+#   brook: 0.972 within 16 px (0.605 within 4, 0.793 within 8), so its crumbs are nowhere 32 px apart. A bed
+#   with one painted pool at its end has water there and not along it.
+# Such a body is lost by the rule of every body without a colour model (the water blue the drawing has in its
+# polygon is under DRAWN_BODY_MIN_SHARE of the painted water: the brook has none; a drawing that drew the
+# brook blue keeps it as drawn). A lost one is not repainted where the render shows its painted water, which
+# is the crumbs, but where the drawing drew a line in its place (drawn_line):
+# - the colour the drawing has where the render shows the painted water (the median: a line's colour as long
+#   as half of that water lies on the line; 208 of the brook's 243 px do) is the colour of what it drew there,
+#   and a pixel within LINE_TOL of it is of that thing. Beside Media's path the road it runs into (128 to 130)
+#   is 8 counts off, the shaded ground (143/127/101) 21 and the open ground (157/131/106) 35. From 12 to 20
+#   counts the brook comes out as one piece (3,177 to 4,248 px, the path's antialiased edge more or less with
+#   it) and nothing of the road. Below that the path breaks up: at 10 a second piece of 144 px lies at the
+#   road (it is no part of the one line and is not painted; the line has 2,811 px), and at 8 there are four
+#   pieces, of which the one that runs along most runs along 0.52 of the brook: nothing is repainted (before
+#   the rule of the one line, below, all 2,689 px were, 398 of them in one piece on and beside the road).
+#   Above it the ground comes in: at 22 the shaded ground beside the line joins it, 533 px in one piece, and
+#   the line still passes, along 0.81; at 24 the line breaks down (it runs along 0.47 of the brook, and
+#   nothing is repainted). The room above the built 16 is 4 counts, the room below it 6 (measured again with
+#   the rule as it stands, Nov. 26, after the review of round P2);
+# - not where that colour is an area and no line: where a square of LINE_MAX_WIDTH_PX fits into the pixels of
+#   that colour, and within LINE_AREA_REACH_PX of such a place. The brook's last 60 px run along a road that
+#   the model drew in the path's grey, 25 px across and more, with the brook as a lobe of it some 19 px long:
+#   recoloured as far as the polygon reaches, it was a blue blot on the road with the polygon's outline
+#   (stage water_brook3a). The pool at the brook's head, the widest the drawn line is (a square of 13 px
+#   fits into it), is the brook's. The open ground, where a drawing drew that in the brook's place, is an
+#   area everywhere and gives nothing;
+# - joined to the painted water through such pixels, inside the polygon grown by LINE_REACH_PX (the model
+#   draws a thing wider than the map has it and a few px beside; 800 of the brook's 3,714 px lie outside its
+#   polygon), and never on the never-repaint mask. Rendered canopies are not kept out, as in grow_into_drawn:
+#   what the drawing shows as the path under a canopy's rim is the path (14 px of the brook);
+# - of the pieces only those that hold an area (shown_as_area): a sliver left at a cut is no brook.
+# And only when that line runs along the body as the painted water must (along_line again, of the drawn line:
+# LINE_MIN_ALONG; the brook 0.915: its last arm, at the road, and its first 60 px, towards the wood, the
+# drawing did not draw as a line): a drawing that has a line along a quarter of the brook has a dash to
+# recolour, and one that drew open ground in the brook's place has nothing. Then the body is named as not
+# judged, with the reason and both shares, and stays as drawn. A line is painted in the base colour alone, as
+# every lost body is, and nothing of it in a bridge band or a members zone. It is found once, in a window that
+# holds all of it, and each frame is given its part (pieces_in_view): a frame's view would cut the line where
+# the frame ends.
+#
+# ONE line (review of round P2, Nov. 26). What the drawing drew is taken as one continuous piece: of the
+# pieces drawn_line gives, the one that runs along most of the body (one_line) must run along LINE_MIN_ALONG
+# of it by itself, and it alone is painted. Where a drawing has a lawn or tree canopies at the crumbs, the
+# pixels of the median colour that the rule of the area leaves are a scatter, and several pieces of it
+# together came to the 0.75: the real brook's polygon and crumbs, laid over 655 other places of drawing 4 on
+# a grid of 192 px, were repainted in two of them, and in two more on a finer grid: 1,213 to 3,322 px of
+# blue speckle in 2 to 6 pieces on a lawn and on drawn canopies, their shares 0.80 to 0.95 together and
+# 0.16 to 0.51 for the piece that ran along most. The brook itself is one piece, along 0.915.
+#
+# A line with one wide crumb (the same review). A line whose painted water held an area anywhere (one pool
+# of 5 x 5 px on a brook of crumbs) went by the rule of the area and was repainted at its painted water:
+# the specks again, with the path left grey beside them. A line goes by the rule of the area only when the
+# painted water that is an area (its opening by waterpaint.PAINT_MIN_WIDTH_PX) runs along LINE_MIN_ALONG of
+# it by itself, a canal the render shows painted from end to end; otherwise by the rules of the line above.
+# Media's brook holds no such water (the widest square in its painted water is 2 px).
+LINE_MAX_WIDTH_PX = 15
+LINE_MIN_LENGTH_PX = 60
+LINE_EVIDENCE_PX = 16
+LINE_MIN_ALONG = 0.75
+LINE_TOL = 16
+LINE_AREA_REACH_PX = 16
+LINE_REACH_PX = 8
+# Why a line is not judged, for the report (the share that decided stands in the entry under "line")
+NO_WATER_ALONG = f"no colour model, a line, and painted water in the render along under {LINE_MIN_ALONG:.0%} of it"
+NO_LINE_DRAWN = ("no colour model, a line with painted water along it in the render, and no line in the drawing "
+                 f"along {LINE_MIN_ALONG:.0%} of it")
+
+
+def _opened(mask, k) -> np.ndarray:
+    """The places of a mask that a square of k px (odd) fits into: its
+    opening by that square. Nothing beyond the mask's edge counts as part
+    of it, as in shown_as_area, which asks whether there is such a place."""
+    img = Image.fromarray(np.pad(np.asarray(mask, bool), k // 2).astype(np.uint8) * 255)
+    out = np.asarray(img.filter(ImageFilter.MinFilter(k)).filter(ImageFilter.MaxFilter(k))) > 127
+    return out[k // 2:out.shape[0] - k // 2, k // 2:out.shape[1] - k // 2]
+
+
+def is_line(g) -> bool:
+    """Is a mapped water (a polygon in mosaic px) a line, a brook: nowhere
+    LINE_MAX_WIDTH_PX across and at least LINE_MIN_LENGTH_PX long (the
+    notes above)? Across: does a square of that side fit into the polygon,
+    rastered as the repaint rasters it. Long: the smallest circle round
+    it, which a winding brook fills as little as a straight one."""
+    from shapely import minimum_bounding_radius
+
+    if 2 * float(minimum_bounding_radius(g)) < LINE_MIN_LENGTH_PX:
+        return False
+    x0, y0, x1, y1 = g.bounds
+    x0, y0 = int(np.floor(x0)), int(np.floor(y0))
+    inside = waterpaint.rasterize_view(g, x0, y0, 1.0, int(np.ceil(x1)) - x0, int(np.ceil(y1)) - y0)
+    return not _opened(inside, LINE_MAX_WIDTH_PX).any()
+
+
+def along_line(mask, free) -> float:
+    """How much of a line a mask runs along: the share of `free` (the
+    line's polygon where a frame shows it, off the never-repaint mask and
+    the rendered canopies) that lies within LINE_EVIDENCE_PX of `mask`,
+    rounded as the report shows it. 0.0 for a line of which the frames
+    show nothing free."""
+    n = int(free.sum())
+    return round(float((waterpaint.spread(mask, LINE_EVIDENCE_PX) & free).sum() / n), 3) if n else 0.0
+
+
+def drawn_line(water, drawing, zone, keep_out) -> np.ndarray:
+    """What the drawing drew in a line's place (the notes above): the
+    pixels of `drawing` within LINE_TOL of the colour it has where the
+    render shows the line's painted water (`water`; the median), without
+    the places where that colour is an area, joined to that water inside
+    `zone` (the polygon grown by LINE_REACH_PX) and never in `keep_out`
+    (the never-repaint mask, and what no frame shows); of the pieces those
+    that hold an area. All masks are of one view of the raw redraw, which
+    holds the whole zone and LINE_AREA_REACH_PX + LINE_MAX_WIDTH_PX round
+    it. Empty when the drawing has no line there."""
+    if not water.any():
+        return np.zeros(water.shape, bool)
+    colour = np.median(drawing[water], axis=0)
+    near = (np.abs(drawing.astype(np.int16) - colour).max(axis=2) < LINE_TOL) & ~keep_out
+    line = near & ~waterpaint.spread(_opened(near, LINE_MAX_WIDTH_PX), LINE_AREA_REACH_PX)
+    line = _through(water & line, line & zone)
+    labels, _ = _pieces(line)
+    kept = np.unique(labels[_opened(line, waterpaint.PAINT_MIN_WIDTH_PX)])
+    return line & np.isin(labels, kept[kept > 0])
+
+
+def one_line(mask, free) -> tuple:
+    """Of what the drawing drew in a line's place (drawn_line, which may give
+    several pieces) the ONE piece that runs along most of the line, and the
+    share it runs along (along_line, with `free` as there): (that piece,
+    the share). Of two that run along the same share the one with more
+    pixels. (An empty mask, 0.0) when there is no piece, or none that runs
+    along any of the line."""
+    labels, sizes = _pieces(mask)
+    best, share = np.zeros(mask.shape, bool), 0.0
+    for i in np.argsort(-sizes[1:], kind="stable") + 1:
+        piece = labels == i
+        along = along_line(piece, free)
+        if along > share:
+            best, share = piece, along
+    return best, share
+
+
 def paint_alone(shapes) -> list:
     """Colour models for bodies that have none, in an area that paints its
     water: [(polygon, no colour, PAINT_ALONE)], by which
@@ -1140,9 +1310,10 @@ def paint_alone(shapes) -> list:
 def lost_without_model(shapes, windows_of, redraws, canopies) -> tuple:
     """The bodies without a colour model as "repaint_bodies": "lost" judges
     them where the build paints its water (the notes above): ([(polygon,
-    entry, lost)], [the entries of those that are not judged]). shapes:
-    body_shapes without the bodies that have a model; windows_of: as
-    by_the_paint; canopies: as in main_tiled.
+    entry, lost)], [the entries of those that are not judged], [the lost
+    lines, each with its water: below]). shapes: body_shapes without the
+    bodies that have a model; windows_of: as by_the_paint; canopies: as in
+    main_tiled.
 
     A body's water is the painted water the kept frames show of it. Its
     entry is as lost_bodies gives one, "water_by": "paint", with
@@ -1156,23 +1327,56 @@ def lost_without_model(shapes, windows_of, redraws, canopies) -> tuple:
     Not judged, with the reason under "why" (_not_judged): a body of which
     the frames show no painted water that is an area (shown_as_area), in
     crumbs or none at all. Bodies no kept frame shows are left out, as
-    everywhere."""
-    judged, few = [], []
+    everywhere.
+
+    A line whose painted water is no area but lies along it (the notes at
+    LINE_MAX_WIDTH_PX) is judged too, by the same rule, and its entry
+    holds "line": {"painted_along": the share of along_line}. So is a line
+    whose painted water is an area somewhere and not along it: a line goes
+    by the rule of the area only when the painted water that is an area
+    runs along LINE_MIN_ALONG of it by itself. A lost one comes third:
+    [(polygon, x0, y0, mask, px of painted water)], the mask at (x0, y0)
+    in mosaic px the one piece of what the drawing drew in its place that
+    runs along most of it (drawn_line, one_line), as pieces_in_view takes
+    the grown bodies; its entry's "line" also holds "drawn_along", the
+    share that one piece runs along. A line with painted water along too
+    little of it, or with no one such line in the drawing, is not judged,
+    with its own reason and the shares."""
+    judged, few, lines = [], [], []
     for g, x0, y0, span, keep, water in windows_of(paint_alone(shapes)):
         shown = redraws.shown(x0, y0, span, span)
         inside = waterpaint.rasterize_view(g, x0, y0, 1.0, span, span) & shown
         if not inside.any():
             continue
         water, drawing = water & shown, redraws.region(x0, y0, span, span)
-        if not shown_as_area(water):
+        area = shown_as_area(water)
+        line = bool(water.any()) and is_line(g)
+        if not area and not line:
             few.append(_not_judged(g, water, drawing, NO_AREA))
             continue
-        blue = inside & ~keep & ~canopies(x0, y0, span, span) & drawn_blue(drawing)
+        free = inside & ~keep & ~canopies(x0, y0, span, span)
+        if area and line:
+            # one wide crumb does not make a brook of crumbs an area: the painted water that is one must run along it
+            area = along_line(_opened(water, waterpaint.PAINT_MIN_WIDTH_PX), free) >= LINE_MIN_ALONG
+        told = None if area else {"painted_along": along_line(water, free)}
+        if told and told["painted_along"] < LINE_MIN_ALONG:
+            few.append({**_not_judged(g, water, drawing, NO_WATER_ALONG), "line": told})
+            continue
+        blue = free & drawn_blue(drawing)
         entry = {**_as_drawn(g, water, drawing), "water_by": "paint", "colour_model": False,
                  "drawn_in_polygon_px": int(blue.sum())}
         lost = entry["drawn_in_polygon_px"] < DRAWN_BODY_MIN_SHARE * entry["render_water_px"]
+        if told and lost:
+            zone = waterpaint.rasterize_view(g.buffer(LINE_REACH_PX), x0, y0, 1.0, span, span)
+            mask, told["drawn_along"] = one_line(drawn_line(water, drawing, zone, keep | ~shown), free)
+            if told["drawn_along"] < LINE_MIN_ALONG:
+                few.append({**_not_judged(g, water, drawing, NO_LINE_DRAWN), "line": told})
+                continue
+            lines.append((g, x0, y0, mask, int(water.sum())))
+        if told:
+            entry["line"] = told
         judged.append((g, {**entry, **_in_a_tint(water, drawing)} if lost else entry, lost))
-    return judged, few
+    return judged, few, lines
 
 
 def _not_judged(g, water, drawing, why) -> dict:
@@ -1326,6 +1530,7 @@ def main_tiled(cfg, args, frame, cam, frames):
     plain_shapes = tanks if plain_on else set()
     grown = as_drawn = restored = not_judged = None
     no_model = set()  # with "lost": the WKB of the lost bodies that have no colour model, for the report
+    lines = []  # with "lost": the lost lines (a brook), each with what the drawing drew in its place (drawn_line)
 
     def windows_of(models):
         """body_windows of colour models, with this area's never-repaint rule, canopies and painted colours."""
@@ -1345,12 +1550,15 @@ def main_tiled(cfg, args, frame, cam, frames):
         judged = lost_bodies(windows_of(bodies), redraws, {g.wkb for g, _, t in bodies if t == PAINT_ALONE})
         # The mapped water without a colour model. Where the build paints its water the bodies among it are
         # judged by that paint, after the others, and the lost ones join `bodies` with the paint alone for
-        # their model (lost_without_model). What cannot be judged is named in the report, each with why
+        # their model (lost_without_model). What cannot be judged is named in the report, each with why.
+        # A lost line is no body of `bodies`: its water is not the painted water the render shows, but what
+        # the drawing drew in its place, kept whole in `lines` and cut to each frame's view below
         if painted is not None:
-            more, not_judged = lost_without_model(rest, windows_of, redraws, canopies)
+            more, not_judged, lines = lost_without_model(rest, windows_of, redraws, canopies)
             judged += more
             no_model = {g.wkb for g, _, gone in more if gone}
-            bodies += paint_alone([g for g, _, gone in more if gone])
+            as_line = {g.wkb for g, _, _, _, _ in lines}
+            bodies += paint_alone([g for g, _, gone in more if gone and g.wkb not in as_line])
         else:
             not_judged = bodies_not_judged(rest, windows_of, redraws,
                                            "no colour model, and the area's build paints no water")
@@ -1386,12 +1594,14 @@ def main_tiled(cfg, args, frame, cam, frames):
         nhd = waterpaint.rasterize_view(nhd_geom, gx, gy, 1.0, span, span)
         water = river_water(render, nhd, bmask, median, threshold)
         plain, pieces = None, []
-        if grown is not None or (bodies and (plain_shapes or restored is not None)):
+        if grown is not None or ((bodies or lines) and (plain_shapes or restored is not None)):
             # The bodies' water a body at a time (together waterpaint.body_water's): the grown bodies, the
             # round tanks that are painted plain, and the lost bodies, which are counted one by one and
-            # painted plain too (when the lost are repainted, `bodies` holds no others)
+            # painted plain too (when the lost are repainted, `bodies` holds no others), the lost lines
+            # among them by what the drawing drew in their place (`lines`; none in any other setting)
             pieces = pieces_in_view(grown, gx, gy, span) if grown is not None else \
-                body_pieces(bodies, render, bmask | canopies(gx, gy, span, span), gx, gy, painted)
+                body_pieces(bodies, render, bmask | canopies(gx, gy, span, span), gx, gy, painted) \
+                + pieces_in_view(lines, gx, gy, span)
             for g, piece in pieces:
                 water |= piece
                 if restored is not None or g.wkb in plain_shapes:
@@ -1464,9 +1674,18 @@ def main_tiled(cfg, args, frame, cam, frames):
               "the render's water is drawn blue, and the drawing has that much water blue or more in the body's "
               f"polygon, mosaic px: {beside}")
     if restored:
-        print(f"bodies the drawing lost: {len(restored)} of {len(restored) + len(as_drawn)} repainted where the "
-              f"render shows their water (under {DRAWN_BODY_MIN_SHARE:.0%} of it was drawn blue), mosaic px: "
+        # ... a line among them (a brook the render shows in crumbs) not where the render shows its water, but
+        # where the drawing drew a line in its place (the notes at LINE_MAX_WIDTH_PX): the first line says so
+        # of the others only, the second names the lines
+        brooks = [b["bbox"] for b in restored.values() if "line" in b]
+        where = ("where the render shows their water" if not brooks else
+                 "the lines among them as the next line says, the others where the render shows their water")
+        print(f"bodies the drawing lost: {len(restored)} of {len(restored) + len(as_drawn)} repainted {where} "
+              f"(under {DRAWN_BODY_MIN_SHARE:.0%} of it was drawn blue), mosaic px: "
               f"{[b['bbox'] for b in restored.values()]}")
+        if brooks:
+            print(f"bodies the drawing lost: {len(brooks)} of them a line the render shows painted water along, "
+                  f"repainted where the drawing drew a line in its place, mosaic px: {brooks}")
         # ... and those among them that the drawing may have drawn after all, in a blue the test does not take
         # (the notes at TINT): painted over like the others, and named here to be looked at
         tint = [b["bbox"] for b in restored.values() if b["drawn_in_a_tint"] >= DRAWN_BODY_MIN_SHARE]
@@ -1502,7 +1721,9 @@ def main_tiled(cfg, args, frame, cam, frames):
         # and with "drawn_in_a_tint": the share of its water the drawing drew in any blue or teal tint (TINT);
         # "left_as_drawn": the others, as false reports them, each with "water_by" as the lost have it. In
         # either list a body without a colour model has "colour_model": false and "drawn_in_polygon_px"
-        # (lost_without_model). "not_judged": the mapped water the kept frames show that this setting could
+        # (lost_without_model), and one told as a line "line": {"painted_along"}, with "drawn_along" when it
+        # is repainted, which is then where the drawing drew a line in its place: it has no colour model
+        # under "water_bodies". "not_judged": the mapped water the kept frames show that this setting could
         # not judge, each with "why" (lost_without_model, bodies_not_judged); [] says that there is none
         report["bodies"] = {"repaint_bodies": "lost", "min_share": DRAWN_BODY_MIN_SHARE,
                             "repainted": list((restored or {}).values()), "left_as_drawn": as_drawn or [],
