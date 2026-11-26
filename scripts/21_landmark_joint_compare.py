@@ -25,9 +25,9 @@ import textwrap
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from pixelphilly.landmarks import center_box
-from pixelphilly.projection import REPO_ROOT, area_dir, area_setup, load_config
-from pixelphilly.qa import seam_ratio_local
+from pixelmedia.landmarks import center_box
+from pixelmedia.projection import REPO_ROOT, area_dir, area_setup, load_config
+from pixelmedia.qa import seam_ratio_local
 
 OUT = REPO_ROOT / "output" / "landmarks"
 MARGIN = 128  # px into each neighboring frame for the seam crop

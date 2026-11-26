@@ -1,10 +1,10 @@
 """Coverage-gap check: every global lattice cell that sees city ground must
-belong to some region (pixelphilly.coverage). Synthetic city polygons."""
+belong to some region (pixelmedia.coverage). Synthetic city polygons."""
 
 from shapely.geometry import box
 
-from pixelphilly.coverage import city_cells, frames_by_cell, shared_cells, uncovered_cells
-from pixelphilly.projection import IsoCamera, LocalFrame, frame_lattice, load_config
+from pixelmedia.coverage import city_cells, frames_by_cell, shared_cells, uncovered_cells
+from pixelmedia.projection import IsoCamera, LocalFrame, frame_lattice, load_config
 
 CFG = load_config("oldcity")
 # A synthetic 4 x 4 km "city", larger than Old City so a missing strip is

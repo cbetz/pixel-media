@@ -1015,6 +1015,44 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/ed/fb/ae27ebca327117e35cc717a3a87afdcbbf10d5aac52e405d16ebe777357e/laspy-2.7.0-py3-none-any.whl", hash = "sha256:15f5344c62a1023461996bdf5d1ba5fdd813e96694a524fee712931134f3792f", size = 86056, upload-time = "2026-01-14T22:18:40.779Z" },
 ]
 
+[package.optional-dependencies]
+laszip = [
+    { name = "laszip" },
+]
+
+[[package]]
+name = "laszip"
+version = "0.3.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/3b/ee/947e8e869dca0a496aabe78a6f6780782449674b16d72eb92b95c0429faa/laszip-0.3.0.tar.gz", hash = "sha256:9ddf91649b519db308f63d772a19e7647458f5d5512e3d927629f0196b9c6216", size = 297312, upload-time = "2025-12-31T11:01:01.756Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fa/2f/ee0290af0a18ab6cd30f37fdedf94e01f34b35e77ae456c638e2433e7572/laszip-0.3.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:be69ed8513bb8d1ef83523ce6842cbf1f2c219038da6e23aca8e84b03a0d84b0", size = 265129, upload-time = "2025-12-31T10:21:11.144Z" },
+    { url = "https://files.pythonhosted.org/packages/f1/8a/e9620466f6b0b4aea044c291720f177a23ae6a3db314c10b90f6362d8961/laszip-0.3.0-cp312-cp312-macosx_11_0_x86_64.whl", hash = "sha256:be3bf0f1f0e778d02959c961898d77e9581a5bf6593b9a5a6117017fd9e44150", size = 289525, upload-time = "2025-12-31T10:21:14.166Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/c2/f4f1460dc3f4101014eae47c86579a9c9fb00689119a34cf75e0eb288c63/laszip-0.3.0-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:bae9fc6e4d1f35f66320b1c87335709171c679f05ccb182472c05e7c8848c79f", size = 410043, upload-time = "2025-12-31T10:21:16.079Z" },
+    { url = "https://files.pythonhosted.org/packages/84/a7/7e6f146fb3da6a59d5c83d6d448f2d1c4378cab392f6ce4bd63c9bbdd99e/laszip-0.3.0-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:dd9dde83b24d6f51ff07d6c966d2e8eec5c99087aad5fddb50d9d759b0ae75d9", size = 449738, upload-time = "2025-12-31T10:21:17.813Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/84/9fad7af734811fc84585417d8c48f57930f63ca021676f4472d864401c10/laszip-0.3.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:293e58b72fd797eba2d1101c35eb1f057d2741fb7740547d4c194795dbe8733e", size = 1332362, upload-time = "2025-12-31T10:21:20.478Z" },
+    { url = "https://files.pythonhosted.org/packages/19/69/cc568b9353e1d93c4b73720afffeaf945f3a8b8a5c1e3f6d82bbae1ba00a/laszip-0.3.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:bb278ea80a24ada6723f0830085a51551705751f74148de190cf9e74250ed9ef", size = 1414323, upload-time = "2025-12-31T10:21:23.286Z" },
+    { url = "https://files.pythonhosted.org/packages/29/3d/de07b8095535523ad2b3dadfe014699292be852ab12c6f2e4947c4dd0b9b/laszip-0.3.0-cp312-cp312-win_amd64.whl", hash = "sha256:21c53f1505d1833acd547630fdef274a9b599c39e1f9cd9d7bc800679d80e47b", size = 245800, upload-time = "2025-12-31T10:21:25.213Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/c6/6dc4286330b68768361da949de403aab259e7e3d93cda8b536710bd99e62/laszip-0.3.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:8a820a025da2b1536446c03ba612748216d9bc076f937076a246b26ccfbc4996", size = 265239, upload-time = "2025-12-31T10:21:33.912Z" },
+    { url = "https://files.pythonhosted.org/packages/19/06/a556ece949133e4373ca03a6a17536d583580cfbf77d8895c3b0622b7275/laszip-0.3.0-cp313-cp313-macosx_11_0_x86_64.whl", hash = "sha256:5227ce5c8046647b3a64cf23a8774204f532d96203497fb60d52309287ffdc74", size = 289497, upload-time = "2025-12-31T10:21:36.199Z" },
+    { url = "https://files.pythonhosted.org/packages/74/6e/710ca42c4ba7dbe8183aa67492dbebe727c27e24ca3e833640c1a678b853/laszip-0.3.0-cp313-cp313-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f723bcaa76abecff87f86a34fa1ca7e4c2aa34cc3abc794051f5fe4fe863a6c9", size = 411089, upload-time = "2025-12-31T10:21:37.901Z" },
+    { url = "https://files.pythonhosted.org/packages/30/30/47f1b96462e61c9defa2a01f214b342be378eb1a868384059e8dfe9c858c/laszip-0.3.0-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:73e75033e05a57032a478aeccb68ca4962600cb2c11e1a3b2c01bdd0b8675dbc", size = 449628, upload-time = "2025-12-31T10:21:41.039Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/8f/4ce6063c89d9c176acab78cf02f3ded236259bcfc222ecc9271ad3c19a5b/laszip-0.3.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:73b5931c24120f81fdbe5893d0376afdf9e9a58fef0ce026c59cdd666390570c", size = 1334037, upload-time = "2025-12-31T10:21:44.375Z" },
+    { url = "https://files.pythonhosted.org/packages/81/4b/c38d3f12a36b54fa65c72a3ff428e0eb0b920c8b113059ff20aa229891b9/laszip-0.3.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:7ed245932bda8f463439634b156be3cc669442ce6d8fc02b15a1cd94ac3d1e61", size = 1414294, upload-time = "2025-12-31T10:21:53.736Z" },
+    { url = "https://files.pythonhosted.org/packages/e0/62/5572478f6293da737d612a6dfadf9281a44105a6999cc0327dd3720079c7/laszip-0.3.0-cp313-cp313-win_amd64.whl", hash = "sha256:12548da817830cfbd904f1dc9719e7a7739ccbeade595a7363f192448d919fb4", size = 245809, upload-time = "2025-12-31T10:21:57.231Z" },
+    { url = "https://files.pythonhosted.org/packages/fc/43/d6de5a94f9f80497f3c5ae1f46c554dd18976572f2855f0b9c38dcb5f9c1/laszip-0.3.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:c112297f24fe39ffb2afea4287179a860604836bbbb02a0c17c9fea8843c9f23", size = 265537, upload-time = "2025-12-31T10:21:59.131Z" },
+    { url = "https://files.pythonhosted.org/packages/04/b7/d0f69141c599d512d2ad7349c5907683dbd28a1ad7b2ca10fc4a88839c7c/laszip-0.3.0-cp314-cp314-macosx_11_0_x86_64.whl", hash = "sha256:dc93c356e2aee0191e8e85f79af15f4d512ad9ab502439b72032b152ceee4e79", size = 289862, upload-time = "2025-12-31T10:22:02.081Z" },
+    { url = "https://files.pythonhosted.org/packages/39/92/208800cc8c0db18a0633785db94c6ee10c453f8eca8e4368c15eea78560a/laszip-0.3.0-cp314-cp314-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:b7f1321d291b7a626a85b6384acc64c2f6d25ab92facdb0fe814baae8690a02d", size = 411529, upload-time = "2025-12-31T10:22:03.932Z" },
+    { url = "https://files.pythonhosted.org/packages/28/d1/b31a2d6ef6fd0c665289804b187d15b4213bfa3bec33e1b03a3e1accc351/laszip-0.3.0-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:082c7da9981a72ecbe0134f1fca4de9acaae08b7deb17d8ddd47e81d6b045bd3", size = 449779, upload-time = "2025-12-31T10:22:06Z" },
+    { url = "https://files.pythonhosted.org/packages/56/b8/c027f0e6e2c81d8e20e7463404556127ac96a14bea6266683a018b55e0eb/laszip-0.3.0-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:eb5c3bd843d0e406dd7b1c42008d1f77d254bc4b8f59c4d93f747851c8239001", size = 1334987, upload-time = "2025-12-31T10:22:10.435Z" },
+    { url = "https://files.pythonhosted.org/packages/87/71/64c14ee9f662b1b4c6c5d618aa71329bc68f9a60ba5da304986948c0eeea/laszip-0.3.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:6c2fbe0afa825a7a69356861c0418abf276f2728bfe2f3868d30cc72479cbe37", size = 1414589, upload-time = "2025-12-31T10:22:14.777Z" },
+    { url = "https://files.pythonhosted.org/packages/c4/2e/bfbbc8ac0453273d8e7437a46b5f38ac50870db29da70469989a6aa57601/laszip-0.3.0-cp314-cp314-win_amd64.whl", hash = "sha256:5334c29386d490707149c72349ff97946161d48961d1888363db7ff43aaa3b3f", size = 254326, upload-time = "2025-12-31T10:22:16.088Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/99/1084349b8e9179bbc32e75062d784a14298bf1d9e6dbb51eeb13a3eac7e7/laszip-0.3.0-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:7011848849dd5b00d6080a9ad6d4a73309126e6cffe798474bb2643acb5377b6", size = 274432, upload-time = "2025-12-31T10:22:17.159Z" },
+    { url = "https://files.pythonhosted.org/packages/e0/af/8f661dc6ecef6f75d955f7523da470dcd22f7351464da1c41b329f3bfb01/laszip-0.3.0-cp314-cp314t-macosx_11_0_x86_64.whl", hash = "sha256:6b8c49f934b4322753d53ec3da4add0d349a830aa699687f2acc9c7e6354db78", size = 298807, upload-time = "2025-12-31T10:22:18.597Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/57/1ce36c461975124fe1e4a826ebff8da9a27e7344b0ddda2623f0034cc0d0/laszip-0.3.0-cp314-cp314t-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a11ec490c14d55d3b684bf1a4770a0bcb18d1ea7603769793dd03ec6148ed54c", size = 452470, upload-time = "2025-12-31T10:22:20.142Z" },
+    { url = "https://files.pythonhosted.org/packages/2d/60/3a17c63a5251bf72e5648aaedb08261c2ae21048d29b53766ba425bca05e/laszip-0.3.0-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:452d5a7ced790d9efa20c0e5311cd1a6385743314e7be72eec94db8ef4899e89", size = 1416559, upload-time = "2025-12-31T10:22:21.869Z" },
+]
+
 [[package]]
 name = "markdown-it-py"
 version = "4.2.0"
@@ -1640,13 +1678,13 @@ wheels = [
 ]
 
 [[package]]
-name = "pixelphilly"
+name = "pixelmedia"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "google-genai" },
     { name = "imageio-ffmpeg" },
-    { name = "laspy" },
+    { name = "laspy", extra = ["laszip"] },
     { name = "numpy" },
     { name = "pillow" },
     { name = "playwright" },
@@ -1673,7 +1711,7 @@ gpu = [
 requires-dist = [
     { name = "google-genai" },
     { name = "imageio-ffmpeg", specifier = ">=0.8.1" },
-    { name = "laspy", specifier = ">=2.7.0" },
+    { name = "laspy", extras = ["laszip"], specifier = ">=2.7.0" },
     { name = "numpy" },
     { name = "pillow" },
     { name = "playwright" },

@@ -1,17 +1,19 @@
 import itertools
 
-from pixelphilly.projection import REPO_ROOT, area_dir, area_setup, load_config
+from pixelmedia.projection import REPO_ROOT, area_dir, area_setup, load_config
 
 
 def test_pp_area_selects_config(monkeypatch):
-    monkeypatch.setenv("PP_AREA", "fishtown")
+    monkeypatch.setenv("PM_AREA", "fishtown")
     assert load_config()["name"] == "fishtown"
-    monkeypatch.delenv("PP_AREA")
-    assert load_config()["name"] == "oldcity"
+    monkeypatch.delenv("PM_AREA")
+    assert load_config()["name"] == "media_borough"
+    monkeypatch.setenv("PM_AREA", "")
+    assert load_config()["name"] == "media_borough"
 
 
 def test_explicit_name_beats_environment(monkeypatch):
-    monkeypatch.setenv("PP_AREA", "fishtown")
+    monkeypatch.setenv("PM_AREA", "fishtown")
     assert load_config("oldcity")["name"] == "oldcity"
 
 
@@ -38,7 +40,7 @@ def test_downtown_frames_are_clipped_to_the_area():
     from shapely.geometry import box
     from shapely.ops import unary_union
 
-    from pixelphilly.projection import area_screen_polygon
+    from pixelmedia.projection import area_screen_polygon
 
     cfg = load_config("downtown")
     frame, cam, kept = area_setup(cfg)

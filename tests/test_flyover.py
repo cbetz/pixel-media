@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from pixelphilly.projection import REPO_ROOT
+from pixelmedia.projection import REPO_ROOT
 
 _spec = importlib.util.spec_from_file_location("flyover", REPO_ROOT / "scripts" / "29_flyover.py")
 fly = importlib.util.module_from_spec(_spec)
@@ -114,7 +114,7 @@ def test_safe_area_layout_keeps_all_text_inside_the_safe_box():
     W, H = 1080, 1920
     safe = {"top": 270, "right": 150, "bottom": 672, "left": 65}
     img = Image.new("RGB", (W, H), (128, 128, 128))
-    fly.draw_overlays(img, caption="South Philadelphia sports complex", label="pixelphilly.sstirling.com",
+    fly.draw_overlays(img, caption="South Philadelphia sports complex", label="pixelmedia.invalid",
                       credit="AI-generated illustration. Data: City of Philadelphia, USGS, © OpenStreetMap contributors",
                       safe=safe)
     changed = np.argwhere((np.asarray(img) != 128).any(axis=2))
@@ -131,7 +131,7 @@ def test_label_and_caption_do_not_overlap():
     W, H = 1080, 1920
     safe = {"top": 270, "right": 150, "bottom": 672, "left": 65}
     a = Image.new("RGB", (W, H), (128, 128, 128))
-    fly.draw_overlays(a, caption=None, label="pixelphilly.sstirling.com", credit="", safe=safe)
+    fly.draw_overlays(a, caption=None, label="pixelmedia.invalid", credit="", safe=safe)
     b = Image.new("RGB", (W, H), (128, 128, 128))
     fly.draw_overlays(b, caption="Center City", label=None, credit="", safe=safe)
     ma = (np.asarray(a) != 128).any(axis=2)

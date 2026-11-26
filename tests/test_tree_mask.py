@@ -6,13 +6,13 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from pixelphilly.projection import REPO_ROOT
+from pixelmedia.projection import REPO_ROOT
 
 spec = importlib.util.spec_from_file_location("tree_mask", REPO_ROOT / "scripts" / "40_build_tree_mask.py")
 tm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tm)
 
-TILES = REPO_ROOT / "output" / "philly" / "tiles" / "v18" / "map_files" / "17"
+TILES = REPO_ROOT / "output" / "media" / "tiles" / "v18" / "map_files" / "17"
 
 GRASS = (112, 140, 92)      # dull lawn green: saturation about 0.34
 CANOPY_A = (46, 118, 34)    # saturated leaf green

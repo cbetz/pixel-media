@@ -1,11 +1,11 @@
-"""Landmark windows for the joint sampler (pixelphilly.landmarks)."""
+"""Landmark windows for the joint sampler (pixelmedia.landmarks)."""
 
 import json
 
 import numpy as np
 import pytest
 
-from pixelphilly.landmarks import (
+from pixelmedia.landmarks import (
     PROMPT_P1,
     WHERE,
     approved,
@@ -18,8 +18,8 @@ from pixelphilly.landmarks import (
     plan,
     safety_verdict,
 )
-from pixelphilly.projection import REPO_ROOT, area_setup, load_config
-from pixelphilly.windows import WIN, active_grids, two_grids
+from pixelmedia.projection import REPO_ROOT, area_setup, load_config
+from pixelmedia.windows import WIN, active_grids, two_grids
 
 
 def _manifest():
@@ -90,6 +90,27 @@ def test_landmark_height_is_the_tallest_part_of_the_nearest_footprint():
     assert landmark_height(buildings, 105, 105) == 20.0
     assert landmark_height(buildings, 305, 305) == 30.0
     assert landmark_height(buildings, -200, -200) == 0.0
+
+
+def test_landmark_height_of_a_lidar_only_building_is_its_tallest_prism():
+    # Media's buildings without a footprint are stacks of prisms under ids
+    # "s<building>-<k>". An id that starts with "s" used to mean a structure
+    # of one part, and one prism's height came back (review of Nov. 24, RI-17)
+    sq = lambda x, y, s: [[[x, y], [x + s, y], [x + s, y + s], [x, y + s]]]  # noqa: E731
+    stack = [
+        {"id": "s577999463-0", "h": 6.0, "polys": [sq(0, 0, 10)]},              # the walls, under the point
+        {"id": "s577999463-1", "h": 7.5, "z0": 6.0, "polys": [sq(1, 1, 8)]},    # roof tiers
+        {"id": "s577999463-2", "h": 9.0, "z0": 7.5, "polys": [sq(3, 3, 4)]},
+        {"id": "s610891727-0", "h": 14.0, "polys": [sq(40, 0, 10)]},            # another building, out of reach
+    ]
+    assert landmark_height(stack, 0.5, 0.5) == 9.0
+    # the same prisms under a footprint id gave 9.0 all along
+    same = [{**b, "id": b["id"].replace("s577999463", "291770230")} for b in stack]
+    assert landmark_height(same, 0.5, 0.5) == 9.0
+    # a structure of several parts side by side (the original pipeline's ships and containers): its tallest part
+    ship = [{"id": "s12-0", "h": 8.0, "polys": [sq(0, 0, 10)]}, {"id": "s12-1", "h": 21.0, "polys": [sq(10, 0, 10)]},
+            {"id": "s13-0", "h": 40.0, "polys": [sq(60, 0, 10)]}]
+    assert landmark_height(ship, 2.0, 2.0) == 21.0
 
 
 def test_canvas_point_matches_the_frame_lattice():
@@ -169,7 +190,7 @@ def _scene_image(seed=0, size=256):
 def test_check_frame_accepts_a_redraw_on_the_render_and_rejects_a_moved_one():
     from PIL import ImageChops
 
-    from pixelphilly.landmarks import check_frame
+    from pixelmedia.landmarks import check_frame
 
     render = _scene_image()
     box = (64, 64, 192, 192)

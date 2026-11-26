@@ -6,16 +6,16 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from pixelphilly.projection import REPO_ROOT, area_setup, load_config
-from pixelphilly.regions import union_lattice
+from pixelmedia.projection import REPO_ROOT, area_setup, load_config
+from pixelmedia.regions import union_lattice
 
-OUT = REPO_ROOT / "output" / "philly" / "overlays" / "v18"
+OUT = REPO_ROOT / "output" / "media" / "overlays" / "v18"
 
 
 @pytest.mark.skipif(not (OUT / "occlusion.json").exists(), reason="occlusion pyramid not built on this machine")
 def test_full_resolution_tiles_match_the_mask_frames():
     info = json.loads((OUT / "occlusion.json").read_text())
-    frozen = json.loads((REPO_ROOT / "output" / "philly" / "FROZEN_v18.json").read_text())
+    frozen = json.loads((REPO_ROOT / "output" / "media" / "FROZEN_v18.json").read_text())
     names = frozen["regions_in_precedence_order"]
     u = union_lattice([(n, area_setup(load_config(n))[2]) for n in names])
     top = max(info["levels"])

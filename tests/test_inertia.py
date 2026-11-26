@@ -5,16 +5,15 @@ OpenSeadragon's built-in "flick" takes direction from only the last 50 ms
 sample but smooths speed over several, so a drag that pauses just before
 release glides backward (seen Nov. 22, 2026, in 2 of 8 test drags). These
 tests pin down glide() on synthetic pointer samples, then drive real mouse
-drags in the viewer (needs the repo served on 127.0.0.1:8000, as the other
-viewer checks do; skipped otherwise)."""
+drags in the viewer, served from 127.0.0.1 beside a synthetic map of Media
+(tests/viewer_site.py; nothing needs to be running beforehand)."""
 
-import urllib.request
+import re
 
 import pytest
 
-from pixelphilly.projection import REPO_ROOT
-
-VIEWER = "http://127.0.0.1:8000/viewer/index.html?live=off&weather=off"
+import viewer_site as vs
+from pixelmedia.projection import REPO_ROOT
 
 
 @pytest.fixture(scope="module")
@@ -24,9 +23,20 @@ def browser():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = vs.launch(p)
         yield b
         b.close()
+
+
+@pytest.fixture(scope="module")
+def viewer_url(tmp_path_factory):
+    """The map page beside a synthetic map at the default version, on a free loopback port."""
+    root = tmp_path_factory.mktemp("inertia_site")
+    vs.link_viewer(root)
+    version = re.search(r'export const DEFAULT_VERSION = "([^"]+)"', (REPO_ROOT / "viewer" / "mapfile.js").read_text()).group(1)
+    vs.write_map(root, version)
+    with vs.serve(root) as base:
+        yield f"{base}/viewer/index.html"
 
 
 @pytest.fixture(scope="module")
@@ -83,49 +93,96 @@ def test_too_few_samples(js):
 
 # --- the real viewer -----------------------------------------------------------
 
-def _server_up():
-    try:
-        return urllib.request.urlopen(VIEWER, timeout=2).status == 200
-    except OSError:
-        return False
-
-
 CENTER_X = """(() => { const v = OpenSeadragon.getViewer(document.getElementById('map')); const it = v.world.getItemAt(0);
   const z = it.viewportToImageZoom(v.viewport.getZoom(true));
   return it.viewportToImageCoordinates(v.viewport.getCenter(false)).x * z; })()"""
+# Back to where the page opened (State Street), at once. Media's map is about
+# 4,100 screen px wide at the opening zoom, so a dozen drags the same way
+# would run into its edge, where the viewer rightly stops.
+RESET = """(() => { const v = OpenSeadragon.getViewer(document.getElementById('map'));
+  v.viewport.panTo(window.__start, true); v.viewport.applyConstraints(true); })()"""
 
 
-def _mouse_drag(page, pause_ms=0, steps=6, step_ms=16):
-    page.mouse.move(800, 450)
-    page.mouse.down()
-    for k in range(1, steps + 1):
-        page.wait_for_timeout(step_ms)
-        page.mouse.move(800 - 300 * k / steps, 450)
-    # A flick lets go right after the last move; a held drag waits first
-    if pause_ms:
-        page.wait_for_timeout(pause_ms)
-    page.mouse.up()
-    page.wait_for_timeout(1400)
+# The page's own record of a drag, and what glide() makes of it ([dx, dy] or
+# null): the pointer events with the times and positions inertia.js works from
+WATCH = """(() => { window.__ptr = [];
+  for (const type of ['pointerdown', 'pointermove', 'pointerup'])
+    addEventListener(type, (e) => window.__ptr.push([type, e.timeStamp, e.clientX, e.clientY]), true); })()"""
+EXPECTED = """() => import('./inertia.js').then(({ glide }) => {
+  const ev = window.__ptr, down = ev.map((e) => e[0]).lastIndexOf('pointerdown'), up = ev.map((e) => e[0]).lastIndexOf('pointerup');
+  const samples = ev.slice(down, up).map(([, t, x, y]) => [t, x, y]);
+  return glide(samples, ev[up][1]); })"""
 
 
-@pytest.mark.skipif(not _server_up(), reason="needs the repo served on 127.0.0.1:8000")
+class _Mouse:
+    """A mouse whose events carry the times the test gives them.
+
+    inertia.js reads each pointer event's own time stamp. Driven the usual
+    way, those are whenever the events happen to arrive, and on a busy
+    machine a "quick" drag arrives slowly (0.1 s between moves was seen here
+    while other jobs ran), which is a different drag. Chromium's
+    Input.dispatchMouseEvent takes the time stamp to put on the event, so a
+    drag is exactly as quick as the test says however long it takes to send."""
+
+    NOW = "(performance.timeOrigin + performance.now()) / 1000"  # the page's clock, seconds since 1970
+
+    def __init__(self, page):
+        self.page = page
+        self.cdp = page.context.new_cdp_session(page)
+        self.t = 0.0  # the last event's time; later events are later, and none is in the future
+
+    def _send(self, kind, x, held, after_ms):
+        self.t += after_ms / 1000
+        self.cdp.send("Input.dispatchMouseEvent", {
+            "type": kind, "x": x, "y": 450, "button": "none" if kind == "mouseMoved" and not held else "left",
+            "buttons": 1 if held else 0, "clickCount": 0 if kind == "mouseMoved" else 1, "timestamp": self.t})
+
+    def drag(self, pause_ms=0, steps=6, step_ms=16):
+        """Drag the map 300 px to the left from the opening view. Returns (how
+        far the view center moved right, in screen px; what glide() makes of
+        the drag the page saw)."""
+        self.page.evaluate(RESET)
+        self.page.wait_for_timeout(50)
+        x0 = self.page.evaluate(CENTER_X)
+        # The whole drag lies in the page's recent past: it ends 0.2 s ago
+        took = (20 + steps * step_ms + (pause_ms or 2)) / 1000 + 0.2
+        while self.page.evaluate(self.NOW) - took <= self.t:
+            self.page.wait_for_timeout(200)
+        self.t = self.page.evaluate(self.NOW) - took
+        self._send("mouseMoved", 800, False, 0)
+        self._send("mousePressed", 800, True, 20)
+        for k in range(1, steps + 1):
+            self._send("mouseMoved", 800 - 300 * k / steps, True, step_ms)
+        # A flick lets go right after the last move; a held drag waits first
+        self._send("mouseReleased", 500, False, pause_ms or 2)
+        self.page.wait_for_timeout(1100)  # the glide eases out over 0.8 s
+        return self.page.evaluate(CENTER_X) - x0, self.page.evaluate(EXPECTED)
+
+
 @pytest.mark.parametrize("reduced", [False, True])
-def test_viewer_drags(browser, reduced):
+def test_viewer_drags(browser, viewer_url, reduced):
     page = browser.new_page(viewport={"width": 1600, "height": 900},
                             reduced_motion="reduce" if reduced else "no-preference")
-    page.goto(VIEWER)
-    page.wait_for_function("!!OpenSeadragon.getViewer(document.getElementById('map')).world.getItemAt(0)")
-    page.wait_for_timeout(2500)
+    page.goto(viewer_url)
+    vs.wait_for_map(page)
+    page.wait_for_timeout(1000)  # the opening view has settled
+    page.evaluate("window.__start = OpenSeadragon.getViewer(document.getElementById('map')).viewport.getCenter(true)")
+    page.evaluate(WATCH)
+    mouse = _Mouse(page)
     fast, paused, slow = [], [], []
-    for _ in range(5):
-        x0 = page.evaluate(CENTER_X); _mouse_drag(page); fast.append(page.evaluate(CENTER_X) - x0)
-        x0 = page.evaluate(CENTER_X); _mouse_drag(page, pause_ms=200); paused.append(page.evaluate(CENTER_X) - x0)
-    x0 = page.evaluate(CENTER_X); _mouse_drag(page, steps=60, step_ms=60); slow.append(page.evaluate(CENTER_X) - x0)
+    # Three of each (upstream ran five, because drags driven in real time varied; these do not)
+    for _ in range(3):
+        fast.append(mouse.drag())
+        paused.append(mouse.drag(pause_ms=200))
+    slow.append(mouse.drag(steps=60, step_ms=60))
     page.close()
+    # What the page saw is what was meant: quick drags that glide() would carry on, and two kinds it would not
+    assert all(g is not None and g[0] < 0 and g[1] == 0 for _, g in fast), fast
+    assert all(g is None for _, g in paused + slow), (paused, slow)
     # Dragging 300 px left moves the view center 300 px right
     if reduced:
-        assert all(abs(d - 300) < 3 for d in fast + paused + slow), (fast, paused, slow)
+        assert all(abs(d - 300) < 3 for d, _ in fast + paused + slow), (fast, paused, slow)
     else:
-        assert all(d > 330 for d in fast), fast             # every quick drag glides on, never back
-        assert all(abs(d - 300) < 3 for d in paused), paused  # a pause before release: no glide
-        assert all(abs(d - 300) < 3 for d in slow), slow
+        assert all(d > 330 and d == pytest.approx(300 - g[0], abs=3) for d, g in fast), fast  # every quick drag glides on, never back
+        assert all(abs(d - 300) < 3 for d, _ in paused), paused  # a pause before release: no glide
+        assert all(abs(d - 300) < 3 for d, _ in slow), slow

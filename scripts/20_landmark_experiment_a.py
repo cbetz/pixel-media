@@ -39,8 +39,8 @@ from datetime import datetime, timezone
 import numpy as np
 from PIL import Image, ImageDraw
 
-from pixelphilly.projection import REPO_ROOT
-from pixelphilly.qa import _edges, flat_share, registration_shift
+from pixelmedia.projection import REPO_ROOT
+from pixelmedia.qa import _edges, flat_share, registration_shift
 
 OUT = REPO_ROOT / "output" / "landmarks" / "experiment_a"
 SHEET = REPO_ROOT / "output" / "landmarks" / "experiment_a.jpg"
@@ -202,8 +202,8 @@ def main():
 
     import modal
 
-    print("environment:", modal.Function.from_name("pixel-philly", "check_env").remote())
-    editor = modal.Cls.from_name("pixel-philly", "Editor")()
+    print("environment:", modal.Function.from_name("pixel-media", "check_env").remote())
+    editor = modal.Cls.from_name("pixel-media", "Editor")()
     t0 = time.time()
     res = editor.run.remote(jobs)
     wall = time.time() - t0

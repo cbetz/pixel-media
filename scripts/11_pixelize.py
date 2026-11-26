@@ -28,8 +28,8 @@ import argparse
 import numpy as np
 from PIL import Image
 
-from pixelphilly.projection import area_dir, area_setup, load_config
-from pixelphilly.qa import seam_ratio
+from pixelmedia.projection import area_dir, area_setup, load_config
+from pixelmedia.qa import seam_ratio
 
 
 def main():

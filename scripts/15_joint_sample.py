@@ -12,16 +12,16 @@ Modes:
                and 08_compare_page.py work unchanged.
 
 Model settings: --lightning 8 (Phase A's best: aligned on 6/6 frames) or
-none; --style points at a trained LoRA in the pp-runs Volume.
+none; --style points at a trained LoRA in the pm-runs Volume.
 
 Usage:
   uv run python scripts/15_joint_sample.py --test-crop --name test_light8
-  PP_AREA=fishtown uv run python scripts/15_joint_sample.py --full --detach --name qwen_joint_light8 \\
+  PM_AREA=fishtown uv run python scripts/15_joint_sample.py --full --detach --name qwen_joint_light8 \\
       --style /runs/lora/qe2511_oldcity_r16_v1/qe2511_oldcity_r16_v1.safetensors --prompt-text "..."
-  PP_AREA=fishtown uv run python scripts/15_joint_sample.py --collect --name qwen_joint_light8
+  PM_AREA=fishtown uv run python scripts/15_joint_sample.py --collect --name qwen_joint_light8
 
 Drawing next to an area already drawn (both configs share "projection_origin"):
-  PP_AREA=north_lidar uv run python scripts/15_joint_sample.py --full --volume --name qwen_joint_light8 \
+  PM_AREA=north_lidar uv run python scripts/15_joint_sample.py --full --volume --name qwen_joint_light8 \
       --known-area south_lidar [--known-name qwen_joint_light8] [--known-stage water] ...
   Frames of this area at the same screen corner as a drawn frame of the
   known area (the "known band") are held at those drawn pixels; only the
@@ -30,14 +30,33 @@ Drawing next to an area already drawn (both configs share "projection_origin"):
   nearest --center-lonlat (default: where Broad St crosses the boundary).
 
 Landmark references (Track 3, off by default):
-  PP_AREA=atlas_cityhall_lidar uv run python scripts/15_joint_sample.py --full --volume \
+  PM_AREA=atlas_cityhall_lidar uv run python scripts/15_joint_sample.py --full --volume \
       --name qwen_joint_light8_landmarks --landmarks --landmark-baseline qwen_joint_light8 --style ... --prompt-text "..."
   Approved landmarks (data/landmarks/manifest.json, status "ok") whose point
   falls on the area get their primary photo as a second conditioning image
-  in the windows that have them near the middle (pixelphilly.landmarks).
+  in the windows that have them near the middle (pixelmedia.landmarks).
   On --collect, each landmark's frame is checked against the render and the
   --landmark-baseline drawing (experiment A's rule); a rejected frame is
   replaced by the baseline drawing and the rejection logged in result.json.
+
+Cells without a frame (--full --volume; pixelmedia.joint_canvas):
+  A clipped area leaves cells of its lattice rectangle empty. --windows
+  touching (the default, and how every drawing up to Media's first was
+  made) runs each regular window that touches a frame, so windows along a
+  ragged rim hang over empty cells; in Media's first drawing 5.6 % of the map
+  came back as the render, nearly all of it under such windows. --windows
+  inside keeps every window and every decode halo off the empty cells. The
+  choice is written to call.json and result.json ("window_layout").
+  --windows context draws the frames together with one ring of context
+  cells that hold the mirrored renders of the frames beside them, and keeps
+  only the frames: in Media's second drawing (inside) every window ended on
+  the rim, and there pale roofs came out dark and cars were lost. With the
+  ring every window on a frame is a regular one, as in the middle of a map.
+  It makes about twice the model passes: the launch prints the counts of all
+  three layouts and an estimate before anything is uploaded. What the model
+  made of the ring is fetched on --collect into
+  output/<area>/joint/<name>/context/, never into redraws/
+  (--no-context-pictures: do not make those pictures).
 """
 
 import argparse
@@ -50,9 +69,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from pixelphilly.projection import REPO_ROOT, area_dir, area_setup, load_config
-from pixelphilly.qa import seam_ratio_lines
-from pixelphilly.windows import WIN, two_grids
+from pixelmedia.joint_canvas import LAYOUTS, cell_map, check_layout, drawing_seconds, layout_counts
+from pixelmedia.projection import REPO_ROOT, area_dir, area_setup, load_config
+from pixelmedia.qa import seam_ratio_lines
+from pixelmedia.windows import WIN, two_grids
 
 H100_PER_HOUR = 3.95  # Modal list price, Oct. 20, 2026; estimate only
 CROP = (4224, 2176, 1792)  # mosaic x, y, size: centered on the corner of frames (4,2)-(5,3)
@@ -77,13 +97,13 @@ def main():
     ap.add_argument("--steps", type=int)
     ap.add_argument("--cfg", type=float, default=1.0)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--style", help="LoRA path inside the pp-runs Volume (/runs/...)")
+    ap.add_argument("--style", help="LoRA path inside the pm-runs Volume (/runs/...)")
     ap.add_argument("--style-scale", type=float, default=1.0)
     ap.add_argument("--detach", action="store_true",
                     help="--full only: start the run on Modal and return; fetch it later with --collect")
     ap.add_argument("--collect", action="store_true", help="fetch a run started with --detach")
     ap.add_argument("--volume", action="store_true",
-                    help="--full only: large areas; frames go through the pp-runs Volume (implies --detach)")
+                    help="--full only: large areas; frames go through the pm-runs Volume (implies --detach)")
     ap.add_argument("--known-area", help="--volume only: areas already drawn next to this one, comma list in "
                     "precedence order (e.g. south_lidar,north_lidar)")
     ap.add_argument("--plan-only", action="store_true",
@@ -112,7 +132,25 @@ def main():
     ap.add_argument("--context", type=int, default=2, help="--redraw: known frames this many cells around")
     ap.add_argument("--center-lonlat", help="lon,lat: with --only-near-known, the bordering new frame nearest this "
                     f"point is the center (default {BROAD_ST_BOUNDARY[0]},{BROAD_ST_BOUNDARY[1]}, Broad St)")
+    ap.add_argument("--windows", default="touching", choices=LAYOUTS,
+                    help="--full --volume only: what the sampler does with lattice cells that hold no frame. "
+                    "touching (default, as every earlier drawing): each regular window that touches a frame runs, "
+                    "also over empty cells. inside: no window and no decode halo reaches into an empty cell. "
+                    "context: the frames are drawn together with a ring of context cells that hold the mirrored "
+                    "renders beside them, and only the frames are kept (inside and context are "
+                    "not built for --known-area or --landmarks)")
+    ap.add_argument("--no-context-pictures", dest="save_context", action="store_false",
+                    help="--windows context only: do not decode the context cells (by default --collect fetches "
+                    "their pictures into output/<area>/joint/<name>/context/)")
     args = ap.parse_args()
+    if args.windows != "touching" and not (args.full and args.volume):
+        ap.error(f"--windows {args.windows} needs --full --volume: only that path has cells without a frame")
+    if not args.save_context and args.windows != "context":
+        ap.error("--no-context-pictures needs --windows context")
+    try:
+        check_layout(args.windows, args.known_area, args.landmarks)
+    except ValueError as e:
+        ap.error(str(e))
     if (args.known_area or args.only_near_known is not None) and not (args.full and args.volume):
         ap.error("--known-area and --only-near-known need --full --volume")
     if args.only_near_known is not None and not args.known_area:
@@ -145,7 +183,7 @@ def main():
             # Redraw a few frames of an area already drawn: list the area itself
             # among --known-area (after its neighbors, so band cells keep the
             # merged map's pixels); the frames within --context stay known
-            from pixelphilly.regions import redraw_plan
+            from pixelmedia.regions import redraw_plan
 
             run, shared = redraw_plan(area_setup(cfg)[2], known["shared"],
                                       [f.strip() for f in args.redraw.split(",") if f.strip()], args.context)
@@ -158,13 +196,20 @@ def main():
             return
     elif args.plan_only:
         ap.error("--plan-only needs --known-area")
-    print("environment:", modal.Function.from_name("pixel-philly", "check_env").remote())
+    env = modal.Function.from_name("pixel-media", "check_env").remote()
+    print("environment:", env)
+    smoke = {"inside": "inside_windows", "context": "context_windows"}.get(args.windows)
+    if smoke and smoke not in env:
+        # An app deployed before the layout existed would fail on the GPU, after its start-up was paid for
+        raise SystemExit(f"the deployed app does not know --windows {args.windows} (no {smoke} in its check_env "
+                         "answer): redeploy gpu/modal_app.py first")
     if args.full and args.volume:
         start_volume_run(cfg, args.name, prompt, {k: v for k, v in common.items() if k != "prompt"}, known,
                          args.known_ramp, args.repair_width_px, args.repair_sigma,
-                         landmark_baseline=args.landmark_baseline if args.landmarks else None)
+                         landmark_baseline=args.landmark_baseline if args.landmarks else None,
+                         windows=args.windows, save_context=args.save_context)
         return
-    editor = modal.Cls.from_name("pixel-philly", "Editor")()
+    editor = modal.Cls.from_name("pixel-media", "Editor")()
     mosaic = Image.open(area_dir(cfg, "renders", "mosaic.png")).convert("RGB")
     out_dir = area_dir(cfg, "joint", args.name)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -236,7 +281,7 @@ def main():
 
 def override_areas(known_areas, prompt):
     """Areas whose water_band/ re-repaints can change known pixels: the known
-    areas in order, then any other area with one (pixelphilly.regions
+    areas in order, then any other area with one (pixelmedia.regions
     .cell_sources; later wins)."""
     found = sorted(p.parts[-5] for p in (REPO_ROOT / "output").glob(f"*/postprocessed/{prompt}/water_band/report.json"))
     return list(known_areas) + [a for a in found if a not in known_areas]
@@ -248,7 +293,7 @@ def plan_known(cfg, known_areas, known_name, stage, only_near, center_lonlat):
     first), the merged-map PNG for each (overrides included, so known
     pixels == merged map), and (boundary test) which frames to run at all.
     Refuses areas that don't share one screen space."""
-    from pixelphilly.regions import check_same_space, known_sources, lattice_distance, near_known
+    from pixelmedia.regions import check_same_space, known_sources, lattice_distance, near_known
 
     if isinstance(known_areas, str):
         known_areas = [a.strip() for a in known_areas.split(",") if a.strip()]
@@ -267,7 +312,7 @@ def plan_known(cfg, known_areas, known_name, stage, only_near, center_lonlat):
         raise SystemExit(f"{len(missing)} drawn known frames missing, e.g. {missing[:3]}")
     # Known pixels must be final: no neighbor redraw merged but not yet
     # repainted, and no neighbor run still drawing (Nov. 4 seams)
-    from pixelphilly.regions import in_flight_runs, stale_known
+    from pixelmedia.regions import in_flight_runs, stale_known
 
     stale = stale_known(sources, known_name, REPO_ROOT)
     if stale:
@@ -301,10 +346,10 @@ def plan_known(cfg, known_areas, known_name, stage, only_near, center_lonlat):
 
 
 def landmark_plan(cfg, payload, baseline):
-    """pixelphilly.landmarks.plan for this run's frames, with the window
+    """pixelmedia.landmarks.plan for this run's frames, with the window
     grids computed exactly as AreaSampler.joint_volume computes them."""
-    from pixelphilly.landmarks import PROMPT_P1, WHERE, plan
-    from pixelphilly.windows import active_grids
+    from pixelmedia.landmarks import PROMPT_P1, WHERE, plan
+    from pixelmedia.windows import active_grids
 
     size = cfg["camera"]["frame_px"]
     cell = size // 8
@@ -325,20 +370,48 @@ def landmark_plan(cfg, payload, baseline):
 
 
 def start_volume_run(cfg, name, prompt, settings, known=None, ramp=0, repair_width_px=200, repair_sigma=0.6,
-                     landmark_baseline=None):
-    """Upload the area's render frames to the pp-runs Volume and start
+                     landmark_baseline=None, windows="touching", save_context=True):
+    """Upload the area's render frames to the pm-runs Volume and start
     AreaSampler.joint_volume detached (large areas: ~45 min). With `known`
     (plan_known), the known area's drawn frames go up too, under this
-    area's frame names, and only the other frames are drawn."""
+    area's frame names, and only the other frames are drawn. `windows` is
+    the layout for cells without a frame (--windows); with "context",
+    `save_context` says whether the job also makes pictures of its context
+    cells."""
     import modal
 
-    from pixelphilly.regions import rebase
+    from pixelmedia.regions import rebase
 
+    check_layout(windows, known, landmark_baseline)
     _, _, frames = area_setup(cfg)
     if known:
         frames = known["run"]
     payload = (rebase(frames) if known and known["only_near"] is not None
                else [{"name": f.name, "col": f.col, "row": f.row} for f in frames])
+    if windows != "touching":
+        # What the GPU job will run, from the functions it calls: its result must report these counts
+        counts = layout_counts(cell_map(payload), cfg["camera"]["frame_px"] // 8, settings["steps"])
+        if windows not in counts:
+            raise SystemExit(f"--windows {windows} needs frames of at least {WIN * 8} px; this area's are "
+                             f"{cfg['camera']['frame_px']} px")
+        passes = 2 if settings["cfg"] > 1 else 1
+
+        def mark(k):
+            return f"{k}{' (this run)' if k == windows else ''}"
+
+        print("windows: " + "; ".join(
+            f"{mark(k)} {v['windows_per_grid']} a grid, "
+            f"{v['windows_on_empty_cells']} over empty cells, {v['forwards'] * passes} model passes"
+            for k, v in counts.items() if k != "context"))
+        ring = counts["context"]
+        print(f"{mark('context')}: {ring['windows_per_grid']} a grid over the frames and {ring['context_cells']} "
+              f"context cells, {ring['windows_on_empty_cells']} over empty cells, {ring['forwards'] * passes} model "
+              f"passes ({ring['forwards_on_context_only'] * passes} of them by windows that touch no frame)")
+        # The job decodes the frames, and a context run its ring as well unless told not to
+        seconds = {k: drawing_seconds(v, len(payload) + (v.get("context_cells", 0) if save_context else 0), passes)
+                   for k, v in counts.items()}
+        print(f"estimate (GPU seconds by Media's two drawings, ${H100_PER_HOUR} an hour, start-up not in it): "
+              + "; ".join(f"{mark(k)} {t:.0f} s ${t / 3600 * H100_PER_HOUR:.2f}" for k, t in seconds.items()))
     missing = [f.name for f in frames if not area_dir(cfg, "renders", f"{f.name}.png").exists()]
     if missing:
         raise SystemExit(f"{len(missing)} renders missing in {area_dir(cfg, 'renders')} (run 06_render.py), "
@@ -352,7 +425,7 @@ def start_volume_run(cfg, name, prompt, settings, known=None, ramp=0, repair_wid
         refs = {s: f"/landmarks/refs/{s}{Path(v['local_path']).suffix}" for s, v in lm["landmarks"].items()}
         lm_arg = {"prompt": lm["prompt"], "refs": {s: "/runs" + r for s, r in refs.items()},
                   "windows": [[y, x, s] for (y, x), s in sorted(lm["windows"].items())]}
-    vol = modal.Volume.from_name("pp-runs", create_if_missing=True)
+    vol = modal.Volume.from_name("pm-runs", create_if_missing=True)
     with vol.batch_upload(force=True) as batch:
         for f in frames:
             batch.put_file(str(area_dir(cfg, "renders", f"{f.name}.png")), f"/areas/{cfg['name']}/renders/{f.name}.png")
@@ -361,16 +434,22 @@ def start_volume_run(cfg, name, prompt, settings, known=None, ramp=0, repair_wid
         if lm is not None:
             for s, r in refs.items():
                 batch.put_file(str(REPO_ROOT / lm["landmarks"][s]["local_path"]), r)
-    sampler = modal.Cls.from_name("pixel-philly", "AreaSampler")()
-    # landmarks is only passed when used, so the default call is unchanged
+    sampler = modal.Cls.from_name("pixel-media", "AreaSampler")()
+    # landmarks and windows are only passed when used, so the default call is unchanged
     call = sampler.joint_volume.spawn(cfg["name"], name, payload, cfg["camera"]["frame_px"], prompt,
                                       known_frames=known_names or None, known_ramp_cells=ramp,
                                       repair_width_px=repair_width_px, repair_sigma=repair_sigma,
-                                      **({"landmarks": lm_arg} if lm_arg else {}), **settings)
+                                      **({"landmarks": lm_arg} if lm_arg else {}),
+                                      **({"windows": windows} if windows != "touching" else {}),
+                                      **({"save_context": False} if windows == "context" and not save_context else {}),
+                                      **settings)
     out_dir = area_dir(cfg, "joint", name)
     out_dir.mkdir(parents=True, exist_ok=True)
     info = {"call_id": call.object_id, "volume": True, "prompt": prompt, "settings": settings,
+            "window_layout": windows,
             "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    if windows == "context":
+        info["save_context"] = bool(save_context)
     if known:
         info["known"] = {"area": known["area"], "areas": known["areas"], "run": known["name"], "stage": known["stage"],
                          "per_area": {a: sum(1 for k in known_names if known["sources"][k][0] == a)
@@ -407,7 +486,7 @@ def collect(cfg, name):
         return
     if info.get("volume"):
         # Frames were written to the Volume; download them into the redraws folder
-        vol = modal.Volume.from_name("pp-runs")
+        vol = modal.Volume.from_name("pm-runs")
         frame_dir = area_dir(cfg, "redraws", name)
         frame_dir.mkdir(parents=True, exist_ok=True)
         # Runs with a known band (or a boundary-test subset) return only the
@@ -417,10 +496,25 @@ def collect(cfg, name):
             with (frame_dir / f"{n}.png").open("wb") as fh:
                 for chunk in vol.read_file(f"/areas/{cfg['name']}/joint/{name}/frames/{n}.png"):
                     fh.write(chunk)
+        # A "context" run's pictures of its context cells show what the model made of the mirrored
+        # surroundings. They are for the eye only: beside the run's records, never among the frames in
+        # redraws/, which the later steps read whole
+        context = res.get("context_frames") or []
+        context_dir = area_dir(cfg, "joint", name, "context")
+        if context:
+            context_dir.mkdir(parents=True, exist_ok=True)
+        for n in context:
+            with (context_dir / f"{n}.png").open("wb") as fh:
+                for chunk in vol.read_file(f"/areas/{cfg['name']}/joint/{name}/context/{n}.png"):
+                    fh.write(chunk)
         safety = landmark_safety(cfg, name, info["landmarks"]) if info.get("landmarks") else None
+        # The layout the GPU job reports (in res) stands; a job from before the option existed reports
+        # none and was "touching", as was a launch whose call.json does not name one
+        asked = info.get("window_layout", "touching")
+        used = res.get("window_layout", "touching")
         (area_dir(cfg, "joint", name) / "result.json").write_text(json.dumps(
             {"area": cfg["name"], "settings": info["settings"], "prompt": info["prompt"],
-             "known": info.get("known"), **res,
+             "known": info.get("known"), "window_layout": used, **res,
              **({"landmark_plan": info["landmarks"], "landmark_safety": safety} if safety is not None else {})},
             indent=2) + "\n")
         wall = res["total_seconds"]
@@ -428,20 +522,31 @@ def collect(cfg, name):
                  "estimated_cost_usd": round(wall / 3600 * H100_PER_HOUR, 2)})
         print(f"done in {wall / 60:.1f} min (~${wall / 3600 * H100_PER_HOUR:.2f}); {res['windows']} windows, "
               f"{res['forwards']} forwards, peak {res['peak_gb']} GB; {len(names)} frames in {frame_dir}")
+        if asked != used:
+            print(f"WARNING: this run was launched with --windows {asked} but the GPU job reports {used}: "
+                  "the drawing does not test what was asked for")
+        elif used != "touching":
+            print(f"windows {used}: {res.get('windows_per_grid')} a grid")
+        if used == "context":
+            print(f"context cells: {res.get('context_cells')} drawn round the frames and thrown away; "
+                  + (f"{len(context)} pictures of them in {context_dir}" if context else "no pictures of them"))
+            if res.get("context_error"):
+                print(f"WARNING: the pictures of the context cells are incomplete ({res['context_error']}); "
+                      "the frames were saved before them")
         return
     # Server-side time; container start and weight loading add ~1-2 min
     finish_full(cfg, name, res, res["total_seconds"], info["prompt"], info["settings"])
 
 
 def landmark_safety(cfg, name, lm_info):
-    """Experiment A's check on each landmark's frame (pixelphilly.landmarks
+    """Experiment A's check on each landmark's frame (pixelmedia.landmarks
     .check_frame): the drawing with references against the render and the
     baseline drawing. A frame with any rejected landmark is replaced by the
     baseline drawing; the drawing with references is kept in
     joint/<name>/rejected/ for inspection."""
     import shutil
 
-    from pixelphilly.landmarks import center_box, check_frame
+    from pixelmedia.landmarks import center_box, check_frame
 
     _, _, frames = area_setup(cfg)
     by_name = {f.name: f for f in frames}

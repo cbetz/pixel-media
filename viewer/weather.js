@@ -1,30 +1,37 @@
-// Live weather on the map: falling pixel snow or rain when it's snowing or
-// raining in Philadelphia, and nothing otherwise (Stephen, Nov. 18: "nothing
-// spectacular").
+// Live weather on the map (from Pixel Philly, ported for Media): falling pixel
+// snow or rain when the weather report says it is snowing or raining, and
+// nothing otherwise.
 //
-// Data: live/weather.json, written every 5 minutes by the Cloudflare Worker
-// (worker/septa-live.js) from the National Weather Service's latest
-// observation at Philadelphia International Airport (KPHL), or locally by
-// scripts/38_live_feed.py. {"observed", "kind": "snow"|"rain"|"mix"|null,
-// "intensity": "light"|"moderate"|"heavy"|null, "text", "temp_c", "night",
-// "thunder"}.
+// Where the reading comes from: the National Weather Service's latest
+// observation at Philadelphia International Airport (station KPHL), about 9
+// miles (14 km) east-southeast of Media. It is the only station this project
+// knows; it is not a reading taken in Media, and every wording here says so.
 //
-// The same file feeds a small temperature badge in the top-right corner
-// (Stephen, Nov. 19), drawn in a pixel font so it matches the map.
+// Data: output/live/weather.json, written every 5 minutes by
+// scripts/38_live_feed.py on the machine that serves the pages. {"observed",
+// "kind": "snow"|"rain"|"mix"|null, "intensity": "light"|"moderate"|"heavy"|
+// null, "text", "temp_c", "night", "thunder"}. The page asks its own server
+// for that file and nobody else for anything. A file that is missing, stale
+// or unreadable draws nothing; the only trace is the browser's own console
+// line for a request that failed (one per poll, and none while the tab is
+// hidden: polling stops then).
+//
+// The same file feeds a small temperature badge (top right, or in the bar's
+// title row on a narrow screen: viewer.js), drawn in a pixel font so it
+// matches the map.
 //
 // Drawing: one canvas over the map, in screen space, so weather looks the
-// same at every zoom. Particles are 1 px streaks (rain) and 2-3 px squares
-// (snow), like the map's pixel art. Thunderstorms (Stephen, Nov. 19) darken
-// the wash and add a pixel lightning bolt every 6-16 seconds with a soft,
-// brief brightening: far below WCAG 2.3.1's limit of three flashes a second,
-// and none at all with reduced motion. The
-// animation loop runs only while there is weather to draw and the tab is
-// visible, and never with prefers-reduced-motion.
+// same at every zoom. Particles are 1 px streaks (rain) and 3-4 px squares
+// (snow), like the map's pixel art. Thunderstorms darken the wash and add a
+// pixel lightning bolt every 6-16 seconds with a soft, brief brightening: far
+// below WCAG 2.3.1's limit of three flashes a second, and none at all with
+// reduced motion. The animation loop runs only while there is weather to draw
+// and the tab is visible, and never with prefers-reduced-motion.
 
 export const POLL_MS = 5 * 60 * 1000;
 export const STALE_S = 2 * 3600; // an observation older than this isn't "now"
 // Particles per 1920 x 1080 window, scaled to the window's area. The map is
-// busy, so fewer than a few hundred barely show (tried 60-300 first, Nov. 18)
+// busy, so fewer than a few hundred barely show (the parent tried 60-300 first)
 const DENSITY = { light: 220, moderate: 450, heavy: 850 };
 // A faint wash over the whole map, so the weather reads at a glance: cool gray
 // for rain, a pale haze for snow (alpha by intensity)
@@ -37,35 +44,50 @@ const STRIKE_GAP_S = [6, 16];
 const BOLT_MS = 160;
 const FLASH_PEAK = 0.12, FLASH_TAU_MS = 140;
 const LABEL = { snow: "snow", rain: "rain", mix: "rain and snow" };
+// Where the reading is taken, in the words the page shows. The badge's letters
+// (renderTemp) are the airport's code.
+export const STATION_NAME = "Philadelphia International Airport";
+const STATION_CODE = "PHL";
+const STATION_AWAY = "about 9 miles from Media";
 
-// What to draw for a weather record at nowS (unix s): {kind, intensity, thunder} or null
+// What to draw for a weather record at nowS (unix s): {kind, intensity, thunder} or null.
+// The record is a file: a kind or an intensity this module does not know is
+// no weather (it is never drawn, and never put into the status line's words).
 export function activeWeather(rec, nowS) {
-  if (!rec || !(rec.kind || rec.thunder) || rec.observed == null || nowS - rec.observed > STALE_S) return null;
-  return { kind: rec.kind || null, intensity: rec.intensity || "moderate", thunder: !!rec.thunder };
+  if (!rec || rec.observed == null || nowS - rec.observed > STALE_S) return null;
+  const kind = Object.hasOwn(LABEL, rec.kind) ? rec.kind : null;
+  if (!kind && !rec.thunder) return null;
+  return { kind, intensity: Object.hasOwn(DENSITY, rec.intensity) ? rec.intensity : "moderate", thunder: !!rec.thunder };
 }
 
-// "Light snow at Philadelphia International Airport." for the status line
-export function describeWeather(w) {
+// The status line: "Light snow reported at Philadelphia International Airport,
+// about 9 miles from Media." The reading is the airport's, not the town's, and
+// the line says so. A kind switched on by hand (viewer.js, ?weather=snow on
+// this machine) is no report at all, and is not passed off as one.
+export function describeWeather(w, forced = false) {
   if (!w) return "";
   let text;
   if (!w.kind) text = "thunder";
   else {
     const level = w.intensity === "moderate" ? "" : `${w.intensity} `;
-    text = `${level}${LABEL[w.kind] || w.kind}${w.thunder ? " and thunder" : ""}`;
+    text = `${level}${LABEL[w.kind]}${w.thunder ? " and thunder" : ""}`;
   }
-  text += " at Philadelphia International Airport.";
+  text += forced ? ", switched on for a try-out: not a weather report." : ` reported at ${STATION_NAME}, ${STATION_AWAY}.`;
   return text[0].toUpperCase() + text.slice(1);
 }
 
-// Is the sun down at Philadelphia International Airport at unix time nowS?
-// The badge's sun or moon comes from this, not from NWS: its reports sometimes
-// arrive without the day/night icon (Nov. 19, 2026, after dark, which showed a
-// sun), and a report can be up to 2 hours old. Solar elevation from the
-// standard low-precision formulas (Astronomical Almanac, about 0.01 degree
-// accuracy); "down" is below -0.833 degrees, the usual sunrise/sunset
-// definition (refraction plus the sun's radius).
-const KPHL_LAT = 39.8721, KPHL_LON = -75.2411;
-export function sunIsDown(nowS, lat = KPHL_LAT, lon = KPHL_LON) {
+// Is the sun down at unix time nowS, at lat/lon? The badge's sun or moon comes
+// from this, not from NWS: its reports sometimes arrive without the day/night
+// icon (Nov. 19, 2026, after dark, which showed a sun), and a report can be up
+// to 2 hours old. The place is the map's own (viewer.js hands over the middle
+// of map.json's fit), not the airport's: the sun sets on Media about half a
+// minute after it sets on the airport. Without one, the middle of State
+// Street. Solar elevation from the standard low-precision formulas
+// (Astronomical Almanac, about 0.01 degree accuracy); "down" is below -0.833
+// degrees, the usual sunrise/sunset definition (refraction plus the sun's
+// radius).
+export const MEDIA = { lat: 39.91815, lon: -75.39104 };
+export function sunIsDown(nowS, lat = MEDIA.lat, lon = MEDIA.lon) {
   const rad = Math.PI / 180;
   const d = nowS / 86400 + 2440587.5 - 2451545.0; // days since J2000
   const g = (357.529 + 0.98560028 * d) * rad;     // mean anomaly
@@ -110,7 +132,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 // An <svg> of square pixels: rows of characters, color(ch) gives each fill
 // (null = empty), with crisp edges. Each pixel is `scale` CSS px, unless the
-// CSS variable `sizeVar` says otherwise (viewer.css shrinks them on phones).
+// CSS variable `sizeVar` says otherwise (live.css shrinks them in the bar).
 function pixelSvg(rows, scale, color, sizeVar) {
   const h = rows.length, w = Math.max(...rows.map((r) => r.length));
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -139,8 +161,9 @@ export function textRows(str) {
 }
 
 // What the badge shows for a weather record at nowS (unix s), or null when
-// there's no fresh temperature: {f (whole degrees F), icon, text}
-export function tempReading(rec, nowS) {
+// there's no fresh temperature: {f (whole degrees F), icon, text}. place:
+// {lat, lon} of the map, for the sun or moon of a clear sky (sunIsDown).
+export function tempReading(rec, nowS, place = MEDIA) {
   if (!rec || typeof rec.temp_c !== "number" || rec.observed == null || nowS - rec.observed > STALE_S) return null;
   const f = Math.round(rec.temp_c * 9 / 5 + 32);
   const desc = String(rec.text || "");
@@ -150,7 +173,7 @@ export function tempReading(rec, nowS) {
   else if (rec.kind === "snow" || rec.kind === "mix") icon = "snow";
   else if (/fog|mist|haze|smoke/i.test(desc)) icon = "fog";
   else if (/cloudy|overcast/i.test(desc) && !/partly/i.test(desc)) icon = "cloud";
-  else icon = sunIsDown(nowS) ? "moon" : "sun";
+  else icon = sunIsDown(nowS, place.lat, place.lon) ? "moon" : "sun";
   return { f, icon, text: desc };
 }
 
@@ -158,11 +181,11 @@ export function tempReading(rec, nowS) {
 export function renderTemp(el, reading) {
   if (!el) return;
   if (!reading) { el.hidden = true; el.replaceChildren(); el.removeAttribute("title"); return; }
-  const label = `${reading.f}°F${reading.text ? `, ${reading.text.toLowerCase()}` : ""}, at Philadelphia International Airport`;
+  const label = `${reading.f}°F${reading.text ? `, ${reading.text.toLowerCase()}` : ""}, at ${STATION_NAME}, ${STATION_AWAY}`;
   const icon = pixelSvg(ICONS[reading.icon], 3, (c) => ICON_COLORS[c] || null, "--temp-icon-px");
   icon.classList.add("temp-icon");
   const temp = pixelSvg(textRows(`${reading.f}°F`), 4, (c) => (c === "1" ? "currentColor" : null), "--temp-text-px");
-  const where = pixelSvg(textRows("PHL"), 2, (c) => (c === "1" ? "currentColor" : null), "--temp-where-px");
+  const where = pixelSvg(textRows(STATION_CODE), 2, (c) => (c === "1" ? "currentColor" : null), "--temp-where-px");
   where.classList.add("temp-where");
   const words = document.createElement("span");
   words.className = "visually-hidden";
@@ -172,19 +195,22 @@ export function renderTemp(el, reading) {
   stack.append(temp, where);
   el.replaceChildren(icon, stack, words);
   el.title = label[0].toUpperCase() + label.slice(1);
+  el.dataset.icon = reading.icon; // for browser checks (tests), not used by the page
   el.hidden = false;
 }
 
-// force: {kind, intensity} to draw without data (?weather=snow, for testing and demos)
+// force: {kind, intensity, thunder} to draw without data (viewer.js: ?weather=snow, on this machine only)
 // badge: the element for the temperature (renderTemp), or null
-export function createWeatherLayer(container, { url, status = null, reduceMotion = false, force = null, badge = null }) {
+// place: {lat, lon} of the map, for the badge's sun or moon
+export function createWeatherLayer(container, { url, status = null, reduceMotion = false, force = null, badge = null,
+                                                place = MEDIA }) {
   const canvas = document.createElement("canvas");
   canvas.className = "weather-layer";
   canvas.setAttribute("aria-hidden", "true");
   container.appendChild(canvas);
-  // For promo videos (scripts/42_weather_prints_promo.py): strike lightning at
-  // this rAF time (ms) instead of a random one, so a short clip is sure to
-  // include a strike. Unused by the site itself.
+  // For a recorded clip or a check: strike lightning at this rAF time (ms)
+  // instead of a random one, so a short look is sure to include a strike.
+  // Unused by the page itself.
   canvas.scheduleStrike = (ms) => { nextStrike = ms; };
   let current = null, raf = 0, last = 0, timer = null;
   let parts = [];
@@ -311,7 +337,7 @@ export function createWeatherLayer(container, { url, status = null, reduceMotion
   function set(w) {
     const changed = JSON.stringify(w) !== JSON.stringify(current);
     current = w;
-    if (status) status.textContent = describeWeather(w);
+    if (status) status.textContent = describeWeather(w, w !== null && w === force);
     if (!w) stop();
     else if (changed) { stop(); start(); }
   }
@@ -322,17 +348,25 @@ export function createWeatherLayer(container, { url, status = null, reduceMotion
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const rec = await r.json();
       if (!force) set(activeWeather(rec, Date.now() / 1000));
-      renderTemp(badge, tempReading(rec, Date.now() / 1000));
+      renderTemp(badge, tempReading(rec, Date.now() / 1000, place));
     } catch {
-      if (!force) set(null); // no weather file (or no network): draw nothing
+      // No weather file, or one that cannot be read: draw nothing and say
+      // nothing. The browser has already written its own line for the request.
+      if (!force) set(null);
       renderTemp(badge, null);
     }
   }
 
-  document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
+  // A hidden tab neither animates nor asks: a missing file would otherwise add
+  // a console line every five minutes for as long as the tab is left open
+  let polling = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { stop(); clearInterval(timer); timer = null; }
+    else { start(); if (polling && !timer) { poll(); timer = setInterval(poll, POLL_MS); } }
+  });
   // A forced animation (?weather=snow) still polls for the real temperature,
   // but its animation never changes
   if (force) set(force);
   poll(); timer = setInterval(poll, POLL_MS);
-  return { canvas, set, running: () => raf !== 0, stopPolling: () => clearInterval(timer) };
+  return { canvas, set, running: () => raf !== 0, stopPolling: () => { polling = false; clearInterval(timer); timer = null; } };
 }

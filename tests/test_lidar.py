@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from shapely.geometry import Point, Polygon, box, shape
 
-from pixelphilly.lidar import building_parts, tier_step
+from pixelmedia.lidar import building_parts, tier_step
 
 RES = 0.5
 SIZE = 600  # grid cells: 300 m square, local meters from -150 to +150
@@ -99,8 +99,8 @@ def _write_las(path, x, y, z, cls):
 def test_dsm_from_las_grids_max_and_ground_and_ignores_outside_points(tmp_path):
     from pyproj import Transformer
 
-    from pixelphilly.lidar import LAS_CRS, US_FT_TO_M, dsm_from_las
-    from pixelphilly.projection import LocalFrame
+    from pixelmedia.lidar import LAS_CRS, US_FT_TO_M, dsm_from_las
+    from pixelmedia.projection import LocalFrame
 
     bbox = [-75.1650, 39.9515, -75.1620, 39.9530]
     frame = LocalFrame(bbox)
@@ -296,7 +296,7 @@ def test_franklin_field_upper_deck_keeps_its_cascade_and_open_field():
 
     from shapely import wkt
 
-    from pixelphilly.lidar import footprint_base
+    from pixelmedia.lidar import footprint_base
 
     z = np.load(Path(__file__).parent / "fixtures" / "franklinfield_grid.npz")
     fp = wkt.loads(str(z["footprint_wkt"]))
@@ -318,14 +318,14 @@ def test_seating_rows_are_terraces():
     # Franklin Field's upper deck: 2 m steps, each row a ~3 m strip. The
     # faces between rows are seat risers, not façades, so they shouldn't get
     # the brick wall tint (the drawing turned them into brick with windows)
-    from pixelphilly.lidar import terrace_parts
+    from pixelmedia.lidar import terrace_parts
 
     rows = [_rect(0, 3 * k, 100, 3 * k + 3, 14 + 2 * k) for k in range(6)]  # 14..24 m
     assert terrace_parts(rows) == {1, 2, 3, 4}  # the front row and the rim are not mid-cascade
 
 
 def test_tower_setbacks_and_main_roofs_are_not_terraces():
-    from pixelphilly.lidar import terrace_parts
+    from pixelmedia.lidar import terrace_parts
 
     # A tower with 9 m setbacks (steps too big for seats)
     tower = [_rect(0, 0, 40, 40, 100), _rect(5, 5, 35, 35, 109), _rect(10, 10, 30, 30, 118)]
@@ -342,7 +342,7 @@ def test_only_footprints_around_a_field_are_stadiums():
     # encloses ~5,000 m² of open ground; a football field alone is ~5,350 m²
     from shapely.geometry import Point, box
 
-    from pixelphilly.lidar import encloses_field
+    from pixelmedia.lidar import encloses_field
 
     horseshoe = box(-100, -60, 100, 60).difference(box(-80, -40, 120, 40))  # Franklin Field-like, open at one end
     assert encloses_field(horseshoe)
@@ -358,7 +358,7 @@ def _fixture_parts(name):
 
     from shapely import wkt
 
-    from pixelphilly.lidar import footprint_base
+    from pixelmedia.lidar import footprint_base
 
     z = np.load(Path(__file__).parent / "fixtures" / name)
     fp = wkt.loads(str(z["footprint_wkt"]))
@@ -375,7 +375,7 @@ def test_penn_quad_is_not_a_stadium_but_franklin_field_is():
     # colored as seat risers: its brick east wing drew gray and striped
     # (downtown_lidar v3). A seating bowl has dozens of rows (Franklin Field
     # 32, the Linc 42, CBP 34); the Quad has 2
-    from pixelphilly.lidar import stand_terraces
+    from pixelmedia.lidar import stand_terraces
 
     fp, parts = _fixture_parts("penn_quad_grid.npz")
     assert stand_terraces(fp, parts) == set()
@@ -396,7 +396,7 @@ def test_flat_container_block_becomes_a_structure():
     # Packer Ave terminal: container stacks ~4 m, flat (roughness ~0.02),
     # with no L&I footprint, so they rendered as flat photo texture and the
     # model drew the aerial's container sides as little brick buildings
-    from pixelphilly.lidar import structures
+    from pixelmedia.lidar import structures
 
     E, N = grid_coords()
     struct, ground = _struct_grids()
@@ -409,7 +409,7 @@ def test_flat_container_block_becomes_a_structure():
 def test_tree_canopy_is_not_a_structure():
     # Washington Square: canopy roughness 1.4-1.9 vs. 0.02-0.06 for
     # containers, ships and roofs. Trees are drawn from the tree inventory
-    from pixelphilly.lidar import structures
+    from pixelmedia.lidar import structures
 
     E, N = grid_coords()
     struct, ground = _struct_grids()
@@ -420,7 +420,7 @@ def test_tree_canopy_is_not_a_structure():
 
 
 def test_vehicle_sized_object_is_ignored():
-    from pixelphilly.lidar import structures
+    from pixelmedia.lidar import structures
 
     E, N = grid_coords()
     struct, ground = _struct_grids()
@@ -430,7 +430,7 @@ def test_vehicle_sized_object_is_ignored():
 
 def test_structures_stay_off_footprints():
     # A building's own returns belong to its footprint parts, not a structure
-    from pixelphilly.lidar import structures
+    from pixelmedia.lidar import structures
 
     E, N = grid_coords()
     struct, ground = _struct_grids()
@@ -445,7 +445,7 @@ def test_structures_stay_off_footprints():
 def test_ship_over_water_is_a_structure():
     # Navy Yard basin: no ground returns on water, so the base comes from the
     # water level; a ship's hull and superstructure step up from it
-    from pixelphilly.lidar import structures
+    from pixelmedia.lidar import structures
 
     E, N = grid_coords()
     struct, ground = _struct_grids()
@@ -463,7 +463,7 @@ def test_structures_skip_masked_highways():
     # class-1 points vs. 12 class-17), so they came through as structures.
     # The City street centerlines (CLASS 1 expressway, 9/10 ramps), buffered,
     # mask them out
-    from pixelphilly.lidar import structures
+    from pixelmedia.lidar import structures
 
     E, N = grid_coords()
     struct, ground = _struct_grids()
@@ -480,7 +480,7 @@ def test_photo_must_agree_a_structure_is_there():
     # The LiDAR (2022) and the aerial (2024) disagree where things moved: a
     # ship moored in 2022 is gone in 2024, and container stacks shift. Keep a
     # structure only if the photo shows something there
-    from pixelphilly.lidar import photo_agrees
+    from pixelmedia.lidar import photo_agrees
 
     rng = np.random.default_rng(0)
     water = np.tile(np.array([62, 78, 70], np.uint8), (400, 1)) + rng.integers(0, 4, (400, 3)).astype(np.uint8)
@@ -510,7 +510,7 @@ def _north_fixture(name):
 
 
 def _structure_cover(name):
-    from pixelphilly.lidar import structures
+    from pixelmedia.lidar import structures
 
     struct, ground, origin, fps, region = _north_fixture(name)
     parts = structures(struct, ground, origin, RES, fps, water_level=0.0)

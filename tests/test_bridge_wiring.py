@@ -9,8 +9,8 @@ import numpy as np
 from PIL import Image
 from shapely.geometry import Point, box
 
-from pixelphilly import waterpaint
-from pixelphilly.projection import REPO_ROOT
+from pixelmedia import waterpaint
+from pixelmedia.projection import REPO_ROOT
 
 
 def _load(name, path):
@@ -120,7 +120,7 @@ def test_hanger_zone_repaints_drawn_river_and_keeps_strokes_deck_and_other_bands
     colors between the hangers; the members zone must take river-colored
     pixels and keep the drawn strokes, while the deck prism stays as drawn
     whatever its color and a bridge outside the config keeps its band."""
-    from pixelphilly import bridges
+    from pixelmedia import bridges
 
     brown = np.array([150, 120, 80], np.uint8)  # the drawn river
     stroke = np.array([40, 60, 90], np.uint8)  # drawn hangers and cable

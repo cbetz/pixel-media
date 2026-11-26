@@ -1,7 +1,7 @@
 """Self-contained offline copy of a merged map for a talk (no internet).
 
     uv run python scripts/27_offline_copy.py --name philly --version v14 \
-        [--out output/philly_offline_v14] [--no-photo]
+        [--out output/media_offline_v14] [--no-photo]
 
 Writes <out>/ with the viewer (OpenSeadragon is already vendored in
 viewer/vendor/), the version's tiles under the same relative path the viewer
@@ -26,7 +26,7 @@ cd "$(dirname "$0")"
 PY=$(command -v python3 || command -v python)
 if [ -z "$PY" ]; then echo "Python 3 is needed (python3 not found)."; exit 1; fi
 URL="http://127.0.0.1:{port}/viewer/?area={name}&v={version}"
-echo "Pixel Philly offline: open $URL  (Ctrl+C to stop)"
+echo "Pixel Media offline: open $URL  (Ctrl+C to stop)"
 ( sleep 1; open "$URL" || xdg-open "$URL" ) >/dev/null 2>&1 &
 exec "$PY" -m http.server {port} --bind 127.0.0.1
 """
@@ -38,7 +38,7 @@ start "" "http://127.0.0.1:{port}/viewer/?area={name}&v={version}"
 python -m http.server {port} --bind 127.0.0.1
 """
 
-README = """Pixel Philly: offline copy of the {name} map, version {version}
+README = """Pixel Media: offline copy of the {name} map, version {version}
 =================================================================
 
 This folder runs the map with no internet connection. Nothing is sent off
@@ -85,7 +85,7 @@ Contents
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--name", default="philly")
+    ap.add_argument("--name", default="media")
     ap.add_argument("--version", required=True)
     ap.add_argument("--out")
     ap.add_argument("--port", type=int, default=8137)

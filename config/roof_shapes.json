@@ -1,0 +1,113 @@
+{
+  "about": "Roofs of a shape no rule finds, each checked against the photo and the LiDAR. kind \"round\" with diameter_m: the building at lonlat is round, of that diameter (a water tank, a digester dome). kind \"spire\" with radius_m and levels: within radius_m of lonlat the roof rises to a point, built up in that many narrowing prisms (a steeple); the radius is measured from the peak the roofs find within it, and must hold the tower where it leaves the roof. Read by pixelmedia.reviewed.roof_shapes for one area; roof_shape_options turns the entries into the shapes pixelmedia.roofs takes (options[\"shapes\"]), which the scene build hands to its roofs step with each entry's id as the shape's name. Every entry needs id (a name for the entry), area (the config it applies to: there must be a config/<area>.json), lonlat ([longitude, latitude] in the map's working frame, as every file here), kind and the kind's measures, reason, source (what was looked at) and reviewed (the date, YYYY-MM-DD). Sizes have bounds: diameter_m up to 150, radius_m up to 20, levels from 1 to 20. The place must lie on the ground the area's frames show. pixelmedia.reviewed.entry_problems says what an entry lacks and place_problems what is wrong with its place; the loader refuses a list with an entry that fails either, the roofs module refuses a round plan that does not lie on something that stands, and the scene build stops on a shape the roofs did not apply: no entry loads and does nothing. A further field is handed on to the roofs, except one named kind, e or n, which the loader computes. Media: three water tanks, the round tank of the treatment plant and four steeples.",
+  "entries": [
+    {
+      "id": "tank_north",
+      "area": "media_borough",
+      "lonlat": [
+        -75.3853194,
+        39.9246447
+      ],
+      "kind": "round",
+      "diameter_m": 20.3,
+      "reason": "A round structure whose footprint is a square or two pieces: drawn as a square tower (review findings L-01, G-06). water tank, north (211665957).",
+      "source": "LiDAR December 2024 (highest returns) and the January 2021 photo; centres and diameters from the review's critic-landmarks/round.json, peaks from steeple_peaks.json; looked at in output/media_borough/audit/phaseB2b/fix-roofs-2/pictures/item5_*.png",
+      "reviewed": "2026-11-24"
+    },
+    {
+      "id": "tank_south",
+      "area": "media_borough",
+      "lonlat": [
+        -75.3853498,
+        39.924334
+      ],
+      "kind": "round",
+      "diameter_m": 19.7,
+      "reason": "A round structure whose footprint is a square or two pieces: drawn as a square tower (review findings L-01, G-06). water tank, south (139941975).",
+      "source": "LiDAR December 2024 (highest returns) and the January 2021 photo; centres and diameters from the review's critic-landmarks/round.json, peaks from steeple_peaks.json; looked at in output/media_borough/audit/phaseB2b/fix-roofs-2/pictures/item5_*.png",
+      "reviewed": "2026-11-24"
+    },
+    {
+      "id": "tank_small",
+      "area": "media_borough",
+      "lonlat": [
+        -75.3855416,
+        39.9245169
+      ],
+      "kind": "round",
+      "diameter_m": 12.9,
+      "reason": "A round structure whose footprint is a square or two pieces: drawn as a square tower (review findings L-01, G-06). small water tank (458049892).",
+      "source": "LiDAR December 2024 (highest returns) and the January 2021 photo; centres and diameters from the review's critic-landmarks/round.json, peaks from steeple_peaks.json; looked at in output/media_borough/audit/phaseB2b/fix-roofs-2/pictures/item5_*.png",
+      "reviewed": "2026-11-24"
+    },
+    {
+      "id": "digester_dome",
+      "area": "media_borough",
+      "lonlat": [
+        -75.3995819,
+        39.9150292
+      ],
+      "kind": "round",
+      "diameter_m": 10.3,
+      "reason": "A round structure whose footprint is a square or two pieces: drawn as a square tower (review findings L-01, G-06). digester dome (613215905 and the piece beside it).",
+      "source": "LiDAR December 2024 (highest returns) and the January 2021 photo; centres and diameters from the review's critic-landmarks/round.json, peaks from steeple_peaks.json; looked at in output/media_borough/audit/phaseB2b/fix-roofs-2/pictures/item5_*.png",
+      "reviewed": "2026-11-24"
+    },
+    {
+      "id": "spire_first_united_methodist",
+      "area": "media_borough",
+      "lonlat": [
+        -75.3947997,
+        39.9184744
+      ],
+      "kind": "spire",
+      "radius_m": 4.5,
+      "levels": 5,
+      "reason": "A steeple the shaping cuts short or leaves out (review findings L-03, G-12): prisms up to the LiDAR's peak. First United Methodist (381175490).",
+      "source": "LiDAR December 2024 (highest returns) and the January 2021 photo; centres and diameters from the review's critic-landmarks/round.json, peaks from steeple_peaks.json; looked at in output/media_borough/audit/phaseB2b/fix-roofs-2/pictures/item5_*.png; the radius of 4.5 m from the roofs repair's elevations of the four steeples (output/media_borough/audit/phaseB2d/repair-roofs/pictures/r03_towers_elevation.png)",
+      "reviewed": "2026-11-25"
+    },
+    {
+      "id": "spire_christ_church",
+      "area": "media_borough",
+      "lonlat": [
+        -75.3931446,
+        39.9166318
+      ],
+      "kind": "spire",
+      "radius_m": 4.5,
+      "levels": 5,
+      "reason": "A steeple the shaping cuts short or leaves out (review findings L-03, G-12): prisms up to the LiDAR's peak. Christ Church (373808286).",
+      "source": "LiDAR December 2024 (highest returns) and the January 2021 photo; centres and diameters from the review's critic-landmarks/round.json, peaks from steeple_peaks.json; looked at in output/media_borough/audit/phaseB2b/fix-roofs-2/pictures/item5_*.png; the radius of 4.5 m from the roofs repair's elevations of the four steeples (output/media_borough/audit/phaseB2d/repair-roofs/pictures/r03_towers_elevation.png)",
+      "reviewed": "2026-11-25"
+    },
+    {
+      "id": "spire_media_presbyterian",
+      "area": "media_borough",
+      "lonlat": [
+        -75.3888403,
+        39.9164878
+      ],
+      "kind": "spire",
+      "radius_m": 4.5,
+      "levels": 5,
+      "reason": "A steeple the shaping cuts short or leaves out (review findings L-03, G-12): prisms up to the LiDAR's peak. Media Presbyterian (447806091).",
+      "source": "LiDAR December 2024 (highest returns) and the January 2021 photo; centres and diameters from the review's critic-landmarks/round.json, peaks from steeple_peaks.json; looked at in output/media_borough/audit/phaseB2b/fix-roofs-2/pictures/item5_*.png; the radius of 4.5 m from the roofs repair's elevations of the four steeples (output/media_borough/audit/phaseB2d/repair-roofs/pictures/r03_towers_elevation.png)",
+      "reviewed": "2026-11-25"
+    },
+    {
+      "id": "spire_nativity_bvm",
+      "area": "media_borough",
+      "lonlat": [
+        -75.388238,
+        39.9159384
+      ],
+      "kind": "spire",
+      "radius_m": 4.5,
+      "levels": 5,
+      "reason": "A steeple the shaping cuts short or leaves out (review findings L-03, G-12): prisms up to the LiDAR's peak. Nativity BVM (503323058).",
+      "source": "LiDAR December 2024 (highest returns) and the January 2021 photo; centres and diameters from the review's critic-landmarks/round.json, peaks from steeple_peaks.json; looked at in output/media_borough/audit/phaseB2b/fix-roofs-2/pictures/item5_*.png; the radius of 4.5 m from the roofs repair's elevations of the four steeples (output/media_borough/audit/phaseB2d/repair-roofs/pictures/r03_towers_elevation.png)",
+      "reviewed": "2026-11-25"
+    }
+  ]
+}

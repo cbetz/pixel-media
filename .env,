@@ -1,3 +1,0 @@
-# Copy to .env (which git ignores) and fill in.
-# Create a key at https://aistudio.google.com/apikey
-GEMINI_API_KEY=

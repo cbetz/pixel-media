@@ -1,0 +1,34 @@
+[
+ {
+  "lat": "39.914168",
+  "lon": "-75.394473",
+  "trainno": "3534",
+  "service": "LOCAL",
+  "dest": "Doylestown",
+  "currentstop": "Clifton-Aldan",
+  "nextstop": "Gladstone",
+  "line": "Media/Wawa",
+  "consist": "443,444,163,164",
+  "heading": "46.882805321096",
+  "late": 0,
+  "SOURCE": "Wawa",
+  "TRACK": "2",
+  "TRACK_CHANGE": ""
+ },
+ {
+  "lat": "39.913174",
+  "lon": "-75.393043",
+  "trainno": "5325",
+  "service": "LOCAL",
+  "dest": "Wawa",
+  "currentstop": "Swarthmore",
+  "nextstop": "Swarthmore",
+  "line": "Media/Wawa",
+  "consist": "332,333",
+  "heading": "263.36893958854",
+  "late": 7,
+  "SOURCE": "Doylestown",
+  "TRACK": "1",
+  "TRACK_CHANGE": ""
+ }
+]

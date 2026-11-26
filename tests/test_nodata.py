@@ -4,23 +4,50 @@ the model invented a scene there (a seaplane, a bridge, buildings and a large
 cartoon person). Wherever there is no source imagery, the finished map must
 show only the background, never generated content."""
 
+import json
+
 import numpy as np
+import pytest
 from PIL import Image
 
-from pixelphilly.projection import area_dir, area_setup, load_config
+from pixelmedia.projection import area_dir, area_setup, load_config
+
+
+def _imagery_on_this_machine(cfg) -> bool:
+    """Is the area's imagery here: its manifest entry and its tile folder?
+    (The logic itself is tested on made-up tiles in tests/test_imagery.py;
+    the tests below look at real downloads.)"""
+    from pixelmedia import imagery
+    from pixelmedia.nodata import RAW
+
+    manifest = RAW / "MANIFEST.json"
+    listed = manifest.exists() and imagery.manifest_key(cfg) in json.loads(manifest.read_text())
+    return listed and (RAW / "imagery" / imagery.service(cfg) / str(cfg["imagery_zoom"])).is_dir()
 
 
 def test_missing_imagery_is_located():
-    from pixelphilly.nodata import missing_tile_boxes
+    from pixelmedia.nodata import missing_tile_boxes
 
     cfg = load_config("downtown")
+    if not _imagery_on_this_machine(cfg) or not _imagery_on_this_machine(load_config("oldcity")):
+        pytest.skip("Philadelphia's imagery (downtown, oldcity) is not on this machine")
     assert len(missing_tile_boxes(cfg)) > 0  # downtown has 350 no-coverage tiles
     assert missing_tile_boxes(load_config("oldcity")) == []
 
 
+def test_media_has_imagery_wherever_its_frames_look():
+    from pixelmedia.nodata import missing_tile_boxes
+
+    cfg = load_config("media_borough")
+    if not _imagery_on_this_machine(cfg):
+        pytest.skip("Media's imagery tiles are not on this machine (scripts/03_fetch_imagery.py)")
+    # The four PEMA files cover the whole map: nothing for the repaint to clear
+    assert missing_tile_boxes(cfg) == []
+
+
 def test_no_generated_content_where_source_imagery_is_missing():
-    from pixelphilly.nodata import BACKGROUND, NODATA_MARGIN_PX, nodata_geometry
-    from pixelphilly.waterpaint import rasterize_view
+    from pixelmedia.nodata import BACKGROUND, NODATA_MARGIN_PX, nodata_geometry
+    from pixelmedia.waterpaint import rasterize_view
 
     cfg = load_config("downtown")
     frame, cam, frames = area_setup(cfg)

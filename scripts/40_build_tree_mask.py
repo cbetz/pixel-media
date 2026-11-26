@@ -46,7 +46,7 @@ clamped to 1..255; 0 means no tree. TRUNK_PX = 4 is about 1.5 m of trunk at
 The viewer computes trunk y = pixel y + d and hides a vehicle pixel under
 canopy when trunk y >= the vehicle's ground y.
 
-Output: output/philly/overlays/v18/trees/
+Output: output/media/overlays/v18/trees/
   trees_files/17/<x>_<y>.png  8-bit grayscale, only for tiles with canopy
   trees.json                  manifest: size, thresholds and the tile list
 
@@ -75,10 +75,10 @@ import numpy as np
 import pyvips
 from PIL import Image
 
-from pixelphilly.projection import REPO_ROOT
+from pixelmedia.projection import REPO_ROOT
 
-TILES = REPO_ROOT / "output" / "philly" / "tiles" / "v18"
-OUT = REPO_ROOT / "output" / "philly" / "overlays" / "v18" / "trees"
+TILES = REPO_ROOT / "output" / "media" / "tiles" / "v18"
+OUT = REPO_ROOT / "output" / "media" / "overlays" / "v18" / "trees"
 LEVEL = 17
 TILE = 512
 
@@ -389,7 +389,7 @@ def main():
             "trunk_px": TRUNK_PX, "tiles": tiles,
             "meaning": "0 = no tree; d > 0 = canopy whose trunk is at screen y = pixel y + d. Hide a vehicle "
                        "pixel under canopy when pixel y + d >= the vehicle's ground y.",
-            "source": "canopy detected by color and outline in output/philly/tiles/v18/map_files/17 "
+            "source": "canopy detected by color and outline in output/media/tiles/v18/map_files/17 "
                       "(scripts/40_build_tree_mask.py); an estimate, not a tree inventory",
             "thresholds": {
                 "seed": {"green_is_max_within": 1, "saturation_min": SAT_MIN, "green_max": G_MAX,

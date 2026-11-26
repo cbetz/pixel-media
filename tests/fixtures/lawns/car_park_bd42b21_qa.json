@@ -1,0 +1,58 @@
+{
+ "lawn_corrected_px": 52418,
+ "lawn_mask_px": 75000,
+ "lawn_hint_px": 0,
+ "lawn_unsure_px": 0,
+ "lawn_model": {
+  "pavement_level": 134.91,
+  "lawn_blocks": 3000,
+  "pavement_blocks": 1800,
+  "sat_floor_from": "measured",
+  "lawn_blocks_under_floor": 0.64,
+  "sat_floor": 0.06,
+  "lawn_level": 119.11,
+  "luma_ceiling": 136.98,
+  "green": [
+   107.52,
+   128.82,
+   85.2
+  ],
+  "settings": {
+   "green": [
+    106.0,
+    127.0,
+    84.0
+   ],
+   "pavement_reference": 133.0,
+   "hue": [
+    20.0,
+    26.0,
+    150.0,
+    160.0
+   ],
+   "sat_percentile": 75.0,
+   "sat_edge": 0.03,
+   "deep_shade": [
+    0.56,
+    0.68
+   ],
+   "deep_shade_trust": true,
+   "foreign_sat": 0.15,
+   "unseen_reach_m": 9.0,
+   "deep_vote": null,
+   "deep_vote_px": 32,
+   "ceiling_percentile": 97.0,
+   "shade": 0.1,
+   "texture": 1.0,
+   "radius_px": 16,
+   "edge_eps": 0.003,
+   "pool_px": 5,
+   "feather_px": 3,
+   "under_trees": false,
+   "woods_width_m": 15.0,
+   "woods_soften_m": 3.0,
+   "strict_dark": 0.75,
+   "strict_radius_px": 12
+  }
+ }
+}

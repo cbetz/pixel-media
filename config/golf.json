@@ -1,5 +1,5 @@
 {
-  "about": "Reviewed golf course decisions for the golf lawn correction (src/pixelphilly/golf.py). construction: OSM course ids drawn as the 2024 construction site; no lawn correction (PPR or golf) inside them. Stephen, Nov. 3, 2026. A PPR golf property lying mostly over these courses (PPR 'Cobbs Creek Golf Course', which also covers the meadow between Olde and Karakung) is construction as a whole (Nov. 4).",
+  "about": "Reviewed golf course decisions for the golf lawn correction (src/pixelmedia/golf.py). construction: OSM course ids drawn as the 2024 construction site; no lawn correction (PPR or golf) inside them. Stephen, Nov. 3, 2026. A PPR golf property lying mostly over these courses (PPR 'Cobbs Creek Golf Course', which also covers the meadow between Olde and Karakung) is construction as a whole (Nov. 4).",
   "construction": [
     {
       "id": "way/59515616",

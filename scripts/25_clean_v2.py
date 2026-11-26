@@ -4,7 +4,7 @@ No Gemini output and nothing from the old LoRA is used anywhere: inputs are
 our renders of City open data; targets come from Qwen-Image-Edit-2511
 (Apache 2.0) WITHOUT Lightning (full 40-step schedule, true CFG with a
 negative prompt); colors are snapped to a palette built from our renders
-(pixelphilly.palette).
+(pixelmedia.palette).
 
 Subcommands so far (each writes under output/trainset_clean_v2/):
   sweep    6 stress frames x 4 prompt/CFG/step settings on Modal (Editor.run,
@@ -28,10 +28,10 @@ from datetime import datetime, timezone
 import numpy as np
 from PIL import Image, ImageDraw
 
-from pixelphilly import palette as pal
-from pixelphilly import trainset_clean as tc
-from pixelphilly.projection import REPO_ROOT
-from pixelphilly.qa import flat_share, registration_shift
+from pixelmedia import palette as pal
+from pixelmedia import trainset_clean as tc
+from pixelmedia.projection import REPO_ROOT
+from pixelmedia.qa import flat_share, registration_shift
 
 OUT = REPO_ROOT / "output" / "trainset_clean_v2"
 V1 = REPO_ROOT / "output" / "trainset_clean"
@@ -107,8 +107,8 @@ def sweep(dry_run):
         return
     import modal
 
-    print("environment:", modal.Function.from_name("pixel-philly", "check_env").remote())
-    editor = modal.Cls.from_name("pixel-philly", "Editor")()
+    print("environment:", modal.Function.from_name("pixel-media", "check_env").remote())
+    editor = modal.Cls.from_name("pixel-media", "Editor")()
     d = OUT / "sweep"
     d.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
@@ -176,7 +176,7 @@ def palette_cmd(k):
     """Palette from our renders: every v1 control view (renders and 2x
     re-renders, comparison spots excluded, all terrain classes), a fixed
     sample of pixels each."""
-    from pixelphilly.trainset_clean import featureless_share
+    from pixelmedia.trainset_clean import featureless_share
 
     plan = json.loads((V1 / "plan.json").read_text())["views"]
     rng = np.random.default_rng(0)

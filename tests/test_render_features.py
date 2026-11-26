@@ -14,7 +14,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFilter
 from shapely.geometry import box
 
-from pixelphilly.projection import REPO_ROOT, IsoCamera, load_config
+from pixelmedia.projection import REPO_ROOT, IsoCamera, load_config
 
 
 def _load(name, path):
@@ -135,7 +135,7 @@ def render_root():
 
 
 def _render(rel, mode="color"):
-    from pixelphilly.browser_render import Renderer
+    from pixelmedia.browser_render import Renderer
 
     with Renderer(f"output/_test_render_features/{rel}", SIZE) as r:
         return np.asarray(r.frame(0, mode)).astype(int)

@@ -1,29 +1,16 @@
 {
-  "about": "LiDAR structures (objects with no footprint, ids s<region>-<part>) that the 2022 LiDAR saw but the 2024 aerial shows gone, and that the photo check kept. Each entry is a reviewed lon/lat point; the structure region within 5 m of it is dropped in scripts/05_build_scene.py (pixelphilly.reviewed).",
+  "about": "Objects the LiDAR saw that the aerial shows gone or not to be buildings. Each entry is a reviewed lon/lat point. Where the buildings are shaped by pixelmedia.roofs (\"building_shapes\": \"roofs\", Media), the building the roofs module added from the LiDAR alone whose plan lies within 5 m of the point is left out (reviewed_roofs in scripts/05_build_scene.py); a footprint building is never left out. Elsewhere the LiDAR structure region (ids s<region>-<part>) within 5 m of it is dropped (pixelmedia.reviewed). Every entry needs id (a name for the entry), lonlat, reason, source and reviewed. Media: a hedge on the railway bank. The entries Pixel Philly kept here were reviewed against Philadelphia's data and are keyed by Philadelphia's ids and places; they are kept as test fixtures in tests/fixtures/reviewed/.",
   "entries": [
     {
-      "id": "manayunk_canal_rubble",
-      "area": "roxborough",
+      "id": "hedge_on_the_railway_bank",
+      "area": "media_borough",
       "lonlat": [
-        -75.23824,
-        40.03373
+        -75.393886,
+        39.913878
       ],
-      "reason": "Roxborough structure s858 (42,345 m\u00b2, 21 m) on the strip between the Schuylkill and the Manayunk Canal. The 2024 aerial shows a demolition and rubble field, with no 21 m structure; the 2022 LiDAR object is gone.",
-      "source": "City 2024 3-inch aerial, output/review/roxborough_structure_s858.jpg",
-      "reviewed": "2026-11-03",
-      "approved_by": "Stephen (rule: review structures against the 2024 aerial using reviewed lists)"
-    },
-    {
-      "id": "ben_franklin_pa_anchorage_stub",
-      "area": "south_lidar",
-      "lonlat": [
-        -75.140691,
-        39.953808
-      ],
-      "reason": "South_lidar structure s585 (two parts, 48 m\u00b2, 52-53 m) at the Ben Franklin Bridge's PA anchorage. It is a fragment of a real structure, the anchorage, left after the deck corridor removed the rest; on its own it renders and draws as a thin 52 m pole standing on the bridge approach. The 2024 aerial shows small anchorage houses beside the deck, not a pole.",
-      "source": "City 2024 3-inch aerial, output/review/bridges/nj/aerial_bfb_anch.jpg; render output/review/bridges/nj/render_new/cmp_bfb_pa.jpg",
-      "reviewed": "2026-11-09",
-      "approved_by": "Stephen (Nov. 9: 'the southern bridge has buildings on the roadway')"
+      "reason": "Brush and a hedge with a line pole on the bank beside the railway, which the roof tests take for a building: a ragged strip of 105 m2 drawn 8 m at the eaves and 12 m at the top, pitched, in 20 parts. The photo shows brush on the bank and no roof; the LiDAR's heights there are uneven lumps of 3 to 12 m with a wire running out of them.",
+      "source": "The January 2021 photo as fetched and the December 2024 LiDAR heights side by side: output/media_borough/audit/phaseB2c/integrate-shapes/pictures/s02_x1_hedge_k1.png; the roofs review's verdicts on the cleared flags call it a hedge as well (output/media_borough/audit/phaseB2c/review-roofs/data/j_cleared_over_60_verdicts.json)",
+      "reviewed": "2026-11-25"
     }
   ]
 }

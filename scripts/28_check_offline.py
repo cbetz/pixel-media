@@ -4,7 +4,7 @@ every host except 127.0.0.1 unresolvable, zoom and pan so tiles load, try an
 address search, and log every request. Fails if any request leaves
 127.0.0.1, if a request fails, or if no tiles load.
 
-    uv run python scripts/28_check_offline.py output/philly_offline_v14 [--shot out.png]
+    uv run python scripts/28_check_offline.py output/media_offline_v14 [--shot out.png]
 """
 
 import argparse

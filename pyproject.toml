@@ -1,8 +1,8 @@
 [project]
-name = "pixelphilly"
+name = "pixelmedia"
 version = "0.1.0"
-description = "Isometric pixel-art map of Philadelphia, drawn by an AI image model from city open data"
-authors = [{ name = "Stephen Stirling", email = "stephenstirling@gmail.com" }]
+description = "Isometric pixel-art map of Media, Pennsylvania, drawn by an AI image model from open data. Built on Pixel Philly by Stephen Stirling."
+authors = [{ name = "cbetz", email = "scrapdog@gmail.com" }]
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
@@ -17,7 +17,7 @@ dependencies = [
     "python-dotenv",
     "pyyaml>=6.0.3",
     "pyvips[binary]>=3.2.0",
-    "laspy>=2.7.0",
+    "laspy[laszip]>=2.7.0",
     "rasterio>=1.5.2",
     "pyshp>=3.1.6",
     "imageio-ffmpeg>=0.8.1",
@@ -33,7 +33,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/pixelphilly"]
+packages = ["src/pixelmedia"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

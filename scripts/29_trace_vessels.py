@@ -1,4 +1,4 @@
-"""Trace vessel outlines from the 2024 aerial for review (pixelphilly.vessels).
+"""Trace vessel outlines from the 2024 aerial for review (pixelmedia.vessels).
 
 For each seed group in config/vessels.json ("groups": a bbox around a berth),
 loads the cached z19 City aerial tiles, marks river pixels (NHD and PWD
@@ -23,8 +23,9 @@ from PIL import Image, ImageDraw, ImageFont
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from pixelphilly import vessels  # noqa: E402
-from pixelphilly.sources import RAW  # noqa: E402
+from pixelmedia import imagery, vessels  # noqa: E402
+from pixelmedia.projection import load_config  # noqa: E402
+from pixelmedia.sources import RAW  # noqa: E402
 
 Z = 19
 TILE = 256
@@ -45,14 +46,18 @@ def px_lonlat(x, y, z=Z):
     return lon, lat
 
 
-def aerial(w, s, e, n):
+def aerial(w, s, e, n, service=imagery.DEFAULT_SERVICE):
+    """The cached z19 tiles of imagery service `service` over a bbox, pasted
+    into one image; (image, its top-left corner in global pixels). The
+    default is the service every vessel area uses (30_build_vessels.py calls
+    this without one)."""
     x0, y1 = merc_px(w, s)
     x1, y0 = merc_px(e, n)
     X0, Y0, X1, Y1 = int(x0), int(y0), int(np.ceil(x1)), int(np.ceil(y1))
     img = Image.new("RGB", (X1 - X0, Y1 - Y0))
     for tx in range(X0 // TILE, (X1 - 1) // TILE + 1):
         for ty in range(Y0 // TILE, (Y1 - 1) // TILE + 1):
-            p = RAW / "imagery" / "CityImagery_2024_3in" / str(Z) / f"{ty}_{tx}.jpg"
+            p = RAW / "imagery" / service / str(Z) / f"{ty}_{tx}.jpg"
             if p.exists():
                 img.paste(Image.open(p).convert("RGB"), (tx * TILE - X0, ty * TILE - Y0))
     return np.asarray(img), (X0, Y0)
@@ -104,7 +109,8 @@ def main():
             continue
         w, s, e, n = g["bbox"]
         w, s, e, n = w - MARGIN_DEG, s - MARGIN_DEG, e + MARGIN_DEG, n + MARGIN_DEG
-        rgb, origin = aerial(w, s, e, n)
+        # The group's area config names its imagery service (pixelmedia.imagery)
+        rgb, origin = aerial(w, s, e, n, imagery.service(load_config(g["area"])))
         water = raster(water_geoms(g["area"]), origin, rgb.shape[:2])
         pp = RAW / f"{g['area']}_piers.json"
         piers = vessels.pier_polygons(json.loads(pp.read_text())["elements"]) if pp.exists() else []

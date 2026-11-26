@@ -1,6 +1,7 @@
 MIT License
 
-Copyright (c) 2026 Stephen Stirling
+Copyright (c) 2026 Stephen Stirling (Pixel Philly, the original work)
+Copyright (c) 2026 cbetz (Pixel Media, changes and additions)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -24,6 +25,5 @@ Third-party code and data keep their own licenses:
 - viewer/vendor/openseadragon.min.js: OpenSeadragon, BSD 3-Clause
   (viewer/vendor/LICENSE-openseadragon.txt)
 - render/vendor/three.module.min.js: three.js, MIT (render/vendor/LICENSE-three.txt)
-- Data from the City of Philadelphia, USGS, OpenStreetMap (ODbL 1.0) and other
-  sources, and images derived from it, keep their sources' terms; see
-  data/README.md.
+- Data from public agencies, USGS, OpenStreetMap (ODbL 1.0) and other sources,
+  and images derived from it, keep their sources' terms; see data/README.md.

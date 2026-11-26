@@ -50,8 +50,8 @@ import numpy as np
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
-from pixelphilly.projection import REPO_ROOT
-from pixelphilly.viewer_geo import lonlat_to_px
+from pixelmedia.projection import REPO_ROOT
+from pixelmedia.viewer_geo import lonlat_to_px
 
 _spec = importlib.util.spec_from_file_location("flyover", REPO_ROOT / "scripts" / "29_flyover.py")
 fly = importlib.util.module_from_spec(_spec)
@@ -59,9 +59,9 @@ _spec.loader.exec_module(fly)
 
 URL = "http://127.0.0.1:8000/viewer/index.html"
 LIVE = REPO_ROOT / "output" / "live" / "vehicles.json"
-MAP_JSON = REPO_ROOT / "output" / "philly" / "tiles" / "v18" / "map.json"
+MAP_JSON = REPO_ROOT / "output" / "media" / "tiles" / "v18" / "map.json"
 VERTICAL = REPO_ROOT / "config" / "flyover" / "promo_vertical.json"
-CAPTION, LABEL = "Now with live SEPTA vehicles", "pixelphilly.sstirling.com"
+CAPTION, LABEL = "Now with live SEPTA vehicles", "pixelmedia.invalid"
 OUT = REPO_ROOT / "output" / "flyover"
 ATTEMPTS = 3
 

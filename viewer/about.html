@@ -3,130 +3,125 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>About Pixel Philly</title>
-<meta name="description" content="How Pixel Philly, an AI-drawn isometric map of Philadelphia, was made, and the public data behind it.">
-<!-- Icons and link previews: cut from the v18 tiles by scripts/34_site_images.py.
-     Social tags need absolute URLs; they point at the hosted copy. -->
+<title>About Pixel Media</title>
+<meta name="description" content="How Pixel Media, an AI-generated isometric pixel-art map of Media Borough, Pennsylvania, is made, the public data behind it, and what its address search sends.">
+<!-- No page address is passed on to any other site -->
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<!-- Icons: neutral placeholders (tests/viewer_site_images.py), to be replaced
+     by crops of the finished map. -->
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Pixel Philly">
-<meta property="og:title" content="About Pixel Philly">
-<meta property="og:description" content="How Pixel Philly, an AI-drawn isometric map of Philadelphia, was made, and the public data behind it.">
-<meta property="og:url" content="https://pixelphilly.sstirling.com/viewer/about.html">
-<meta property="og:image" content="https://pixelphilly.sstirling.com/viewer/og-image.jpg">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="The Center City skyline drawn as isometric pixel art, from Logan Square to the Comcast towers.">
-<meta name="twitter:card" content="summary_large_image">
+<meta property="og:site_name" content="Pixel Media">
+<meta property="og:title" content="About Pixel Media">
+<meta property="og:description" content="How Pixel Media, an AI-generated isometric pixel-art map of Media Borough, Pennsylvania, is made, and the public data behind it.">
+<!-- Link previews need absolute addresses, and no host is chosen yet (see index.html). -->
 <!-- Own stylesheet, not viewer.css: the map page locks scrolling for the
-     zoomable viewer, and inheriting that cut this page off (Nov. 5). -->
+     zoomable viewer; this page is a normal scrolling document. -->
 <link rel="stylesheet" href="about.css">
 <!--
-  About and credits page for the map (v18, frozen Nov. 9, 2026; the talk map was v14).
-  Opening two paragraphs: Stephen's own words (the first with three accuracy
-  and style edits he approved Nov. 5). Everything below them is the technical
-  sourcing, drawn from data/README.md and README.md; keep the two in step when
-  sources change. Hero image: a 1:1 crop of v14 around City Hall's tower,
-  cut by scripts/29_flyover.py's Pyramid.window.
+  About and credits page. The text below is true of every map this viewer can
+  show, finished or preview; what differs from map to map (its label, version,
+  kind, data credits and how it was drawn) is read from that map's map.json by
+  about.js, so the credits here are the ones the tile builder recorded, not a
+  second list to keep in step. Keep it free of personal names other than the
+  credits to the projects this one is built on.
 -->
 </head>
 <body>
 <nav class="topbar" aria-label="Site">
   <div class="inner">
-    <a href="./">&larr; Back to the map</a>
-    <span class="name">Pixel Philly</span>
+    <a id="back" href="index.html">&larr; Back to the map</a>
+    <span class="name">Pixel Media</span>
   </div>
 </nav>
 
-<figure class="hero">
-  <img src="about-hero.webp" width="1360" height="640"
-       alt="A detail of the pixel-art map: City Hall's tower among the office towers of Center City, drawn in an isometric view.">
-</figure>
-
 <main class="page">
   <header>
-    <span class="kicker">AI-generated illustration</span>
-    <h1>About Pixel Philly</h1>
+    <!-- "Test pattern", "3D render preview" or "AI-generated illustration", from map.json (about.js) -->
+    <span class="kicker" id="kind" hidden></span>
+    <h1>About Pixel Media</h1>
   </header>
 
-  <p class="lede">This page was built as an experiment for a talk I gave on "Storytelling With Maps" at Rowan University on Nov. 12, 2026. It's built from data on every building, street tree and piece of land cover in the city of Philadelphia. It is imperfect. It is incomplete. It should only be used for entertainment purposes. The goal was to see how far I could get ahead of my talk using public data. <a href="https://sstirling.github.io/prezis/presentations/worldplanningday/">This slideshow</a> has more details on how and why I put it together. I ran out of time, so Google Gemini was ultimately used for one piece of this: creating the example images that taught the AI model its illustration style. If I can address that in the future to make this a true public data project, I will. The rest of the sourcing is listed below.</p>
+  <p class="lede">Pixel Media is an isometric pixel-art map of Media Borough, the seat of Delaware County, Pennsylvania, the town that calls itself &ldquo;Everybody&rsquo;s Hometown&rdquo;. It is built from public data and made for looking around. It is an illustration, not a survey: it is imperfect and incomplete, and it should not be used to find a property line, plan a route or make any decision that matters.</p>
 
-  <p class="lede">This is a largely vibe-coded project, using Claude Code, designed to show attendees how I am experimenting with LLMs to extend my skills and knowledge. I have 15 years of foundational knowledge on GIS and data. It was emphasized to attendees that AI is not a replacement for foundational knowledge. The code for this project is here: <a href="https://www.github.com/sstirling/pixel-philly">https://www.github.com/sstirling/pixel-philly</a>.</p>
+  <section class="note" aria-labelledby="this-map">
+    <h2 id="this-map">This copy of the map</h2>
+    <p id="map-what">Which version this copy shows, and whether it is the finished drawing or a preview, is written in the map&rsquo;s credits panel (bottom left of <a href="index.html">the map</a>).</p>
+    <p id="map-version" hidden></p>
+  </section>
 
-  <h2>How the map was made</h2>
+  <h2>How the map is made</h2>
   <ol>
-    <li>Building footprints, heights, trees, water and parks from the public sources below were assembled into a 3D model of the city.</li>
-    <li>The model was draped with the City's 2024 aerial photos and rendered from a fixed isometric camera, in about 3,300 square tiles.</li>
-    <li>An open-source AI image model redrew each render as pixel art. Neighboring tiles were drawn together so streets and buildings line up across their edges.</li>
-    <li>Automated checks, plus review against the aerial photos, removed water the AI invented, corrected winter-brown lawns and fixed buildings drawn from bad height records.</li>
+    <li><strong>A 3D model from public data.</strong> Building outlines, heights and roof shapes measured by airborne laser (LiDAR), aerial photographs, land cover, streets, parks and water, from the sources listed below, are assembled into a 3D model of the borough.</li>
+    <li><strong>Isometric renders.</strong> The model is drawn from one fixed camera, looking north-east and 45 degrees down, at about 0.3 metres of ground per pixel, in square frames that line up to the pixel.</li>
+    <li><strong>Pixel art.</strong> An AI image model redraws each render as pixel art. That step is what makes the finished map an AI-generated illustration. A map it has not been run on is a preview, and says so.</li>
+    <li><strong>Tiles.</strong> The frames are cut into small tiles at several zoom levels, so a browser loads only what is on screen.</li>
   </ol>
 
   <h2>What to keep in mind</h2>
   <ul>
-    <li><strong>It's an illustration, not a survey.</strong> The AI can invent, simplify or misplace details. Errors caught in review were fixed; others remain.</li>
-    <li><strong>Data dates differ.</strong> The aerial photos were taken in March 2024 and the 3D heights come from 2022 LiDAR. Building outlines, trees and other City layers were downloaded in October and November 2026.</li>
-    <li><strong>Woods and trees are stylized.</strong> Street trees come from the City's tree inventory. Woods are drawn as tree shapes placed using LiDAR, not as individual surveyed trees.</li>
-    <li><strong>No personal information.</strong> Building styles use only property-record fields that describe the building (its type, size and age). No owner names, sale records, mailing addresses, tax data or property-condition ratings were used.</li>
-    <li><strong>Address search</strong> uses the City's address service and drops a pin at street level.</li>
+    <li><strong>It&rsquo;s an illustration, not a survey.</strong> Shapes are simplified, and where an AI model has drawn the map it can invent, move or leave out details.</li>
+    <li><strong>Wall colours and window patterns are typical, not surveyed.</strong> No public record says what each building in Media looks like. Walls, windows, porches and shopfronts are the ones typical of a building&rsquo;s type (a detached house, a twin, a row, a shop, a church), varied from one building to the next. They are not the real building&rsquo;s.</li>
+    <li><strong>The ground is flat.</strong> Media&rsquo;s hills are not modelled. A search pin marks street level, at the foot of a building, not its roof.</li>
+    <li><strong>The data has different dates.</strong> The aerial photographs, the laser survey and the land cover were made in different years, so a building put up or taken down in between can be missing or wrong.</li>
+    <li><strong>Trees are stylised.</strong> They stand where the laser survey and the land cover show tree crowns. They are not individually surveyed trees.</li>
+    <li><strong>Buildings, not people.</strong> The map is made from data about buildings and land. It uses no owner names, sale records or tax data.</li>
   </ul>
 
-  <h2>Live transit</h2>
+  <!-- The two live layers (viewer.js TRANSIT_CUTS, transit.js, weather.js). Said in words that are true of
+       every copy: a copy without the vehicle files shows no vehicles, and the page says "where". Nothing is
+       published: the feed is a script on the machine that serves these pages (scripts/38_live_feed.py). -->
+  <h2 id="vehicles">Live vehicles</h2>
+  <p>Where a copy of the map has been set up for it, SEPTA&rsquo;s vehicles move on the map: the trolley on State Street (route D1, long known as Route 101), the buses that pass through the borough, and Media/Wawa Line trains at the station.</p>
   <ul>
-    <li><strong>Buses, trolleys and Regional Rail trains are live.</strong> Their positions come from SEPTA's public feeds and update every 15 seconds. Each vehicle glides along its route between updates, so the map runs about 15 seconds behind SEPTA's reports, which are themselves often 30 seconds or more old.</li>
-    <li><strong>Market-Frankford El trains are scheduled, not live.</strong> SEPTA doesn't publish live locations for the El, so its trains are placed where SEPTA's timetable says they should be. The real trains may be early or late.</li>
-    <li><strong>The Broad Street Line isn't shown.</strong> It runs underground for its whole length in the city. Vehicles in tunnels, such as trolleys under Market Street, also disappear until they come back up.</li>
-    <li><strong>Vehicles are drawn to scale</strong> as simple boxes in SEPTA's colors, so they show up only when you zoom in, and they hide behind buildings and trees. Click or tap one for its route, destination and how late SEPTA says it is.</li>
-    <li>Vehicles off their usual route (detours, garages) are drawn where SEPTA reports them, without following a street.</li>
+    <li><strong>What is shown.</strong> Each vehicle is drawn where SEPTA last reported it, set on its route and moved along it until the next report, so the map runs a little behind the street. The reports themselves are often half a minute old or more. Vehicles are simple boxes drawn to scale, and they pass behind buildings. Click or tap one for its route, its destination and how late SEPTA says it is.</li>
+    <li><strong>Where it comes from.</strong> SEPTA&rsquo;s public TransitView and TrainView feeds for the positions, and SEPTA&rsquo;s published timetable for the lines of the routes.</li>
+    <li><strong>How often.</strong> The computer that serves these pages asks SEPTA every 15 seconds and keeps the latest answer as a small file beside the map. The map page reads that file every 15 seconds while its tab is in front.</li>
+    <li><strong>What your browser asks.</strong> Only that file, from the same server as the page. Your browser never talks to SEPTA.</li>
+    <li><strong>A quiet town.</strong> By the timetable there is one trolley in town most of the day, now and then a bus or a train, and at times nothing at all. The line under the search box says how many vehicles are on the map, and says so when there are none.</li>
   </ul>
 
-  <h2>Neighborhood prints</h2>
-  <p>Every Philadelphia neighborhood, cut from the map, is available as a free image for personal use: a full-resolution print, a desktop wallpaper and a phone wallpaper. See <a href="neighborhoods.html">Neighborhood prints</a>. Neighborhood boundaries come from <a href="https://opendataphilly.org/datasets/philadelphia-neighborhoods/">OpenDataPhilly</a>, by Robert Cheetham, licensed CC BY 4.0.</p>
+  <h2 id="weather">Weather</h2>
+  <p>When it rains or snows at Philadelphia International Airport, rain or snow falls over the map, and a thunderstorm darkens it and adds a lightning bolt now and then. Otherwise nothing changes.</p>
+  <ul>
+    <li><strong>Where it comes from.</strong> The National Weather Service&rsquo;s latest report from the airport (station KPHL), about 9 miles east-southeast of Media. It is not a reading taken in Media, and the weather in town can differ. The line under the search box and the temperature badge, marked PHL, both say that the reading is the airport&rsquo;s.</li>
+    <li><strong>How often.</strong> The airport reports about once an hour, more often when the weather changes. The computer that serves these pages asks the weather service every five minutes and keeps the answer as a small file beside the map; the map page reads that file every five minutes. A report more than two hours old is not shown.</li>
+    <li><strong>What your browser asks.</strong> Only that file, from the same server as the page. Your browser never talks to the weather service.</li>
+    <li><strong>If your device is set to reduce motion,</strong> nothing falls and nothing glides: vehicles stand where they were last reported.</li>
+  </ul>
 
-  <h2>Weather</h2>
-  <p>When it's raining or snowing at Philadelphia International Airport, the map shows falling rain or snow, and a thunderstorm adds darker skies and an occasional lightning bolt. When it isn't, nothing changes. The weather comes from the National Weather Service's latest report there, checked every five minutes. The airport's reports come about once an hour, more often when the weather changes, and conditions elsewhere in the city can differ. If your device is set to reduce motion, nothing is animated. The badge in the corner shows the airport's latest temperature, from the same report.</p>
+  <h2 id="search">Address search and your privacy</h2>
+  <p>The search box is the only part of the map page that talks to another service.</p>
+  <ul>
+    <li><strong>Where your text goes.</strong> What you type is sent to one geocoder, <span id="search-provider">the U.S. Census Bureau&rsquo;s geocoder</span> (<code id="search-host">geocoding.geo.census.gov</code>), and nowhere else.</li>
+    <li><strong>When.</strong> Only when you press Go or Enter. Nothing is sent while you type. If your text names no state or ZIP code, &ldquo;Media, PA&rdquo; is added to it first.</li>
+    <li><strong>What else the service learns.</strong> As with any web request, your internet address and the kind of browser you use. <span id="search-asker">The request does not say which page or site it comes from.</span> <span id="search-answer">The answer comes back as a small script; the page runs it in a sealed frame, where it cannot read or change the map page. In some browsers (Chrome, Edge and Safari among them) that script could still learn which site the frame is embedded in, though not which page.</span> The service&rsquo;s server may send a cookie of its own with its answer; whether a cookie from another site is kept is your browser&rsquo;s setting.</li>
+    <li><strong>Results are approximate.</strong> The geocoder places an address by its house number along the block, on the street, not at the building. In this project&rsquo;s checks that was 60 to 75 metres from two public buildings in Media, and within a few metres for a street corner. It knows street addresses and intersections, not the names of places.</li>
+    <li><strong>&ldquo;Outside this map&rdquo;</strong> means outside the borough line, even when the place is close enough to be drawn.</li>
+  </ul>
+  <p>Everything else the pages load (the map&rsquo;s tiles, the pages and their scripts, and the vehicle and weather files described above) comes from the same server as the pages. There are no analytics, and no fonts or other scripts from other sites. The pages set no cookies and store nothing in your browser. The address of the page keeps your place on the map, so a link can be shared; it stays in your browser until you share it.</p>
 
   <h2>Data sources</h2>
-  <h3>City of Philadelphia</h3>
+  <!-- about.js rewords the last sentence for a test pattern, which shows none of this data -->
+  <p>Each version of the map carries the list of its own data sources, and the terms recorded for each, taken from the project&rsquo;s log of everything it downloaded. <span id="sources-note">This is the list for the map described above.</span></p>
+  <ul class="sources" id="data-credits"></ul>
+  <p id="credits-missing">The list is filled in when this page can read the map; it is also in the map&rsquo;s credits panel.</p>
+
+  <h2>Where the code comes from</h2>
+  <p>Pixel Media is built on <a href="https://github.com/sstirling/pixel-philly">Pixel Philly</a> by Stephen Stirling, an isometric pixel-art map of Philadelphia published under the MIT licence. The code, the camera and the method (a 3D model from public data, rendered and then redrawn as pixel art) come from that project. Pixel Philly in turn credits <a href="https://isometric.nyc">isometric-nyc</a> and <a href="https://tiny.london">tiny.london</a>, where the idea comes from.</p>
+  <p>The changes made for Media, by the Pixel Media project, are under the same MIT licence.</p>
   <ul class="sources">
-    <li><a href="https://opendataphilly.org/datasets/building-footprints">Building footprints</a><span class="what">With the City's height estimates. Department of Licenses and Inspections.</span></li>
-    <li><a href="https://www.pasda.psu.edu/uci/DataSummary.aspx?dataset=7001">2024 aerial imagery, 3-inch resolution</a><span class="what">Via PASDA. The photo layer, and the colors of roofs and ground.</span></li>
-    <li><a href="https://www.pasda.psu.edu/uci/DataSummary.aspx?dataset=7154">2022 LiDAR point cloud</a><span class="what">Via PASDA. Building shapes and heights, woods and other structures.</span></li>
-    <li>Property records<span class="what">Office of Property Assessment, building-description fields only, matched to buildings through Water Department parcels.</span></li>
-    <li>Street centerlines and railroad lines<span class="what">Streets Department; street-facing walls, highways and rail.</span></li>
-    <li><a href="https://metadata.phila.gov/#home/datasetdetails/5543868820583086178c4f89/">City limits</a><span class="what">Where the map stops.</span></li>
-    <li>Tree inventory, park properties and swimming pools<span class="what">Philadelphia Parks &amp; Recreation.</span></li>
-    <li>Hydrographic features<span class="what">Philadelphia Water Department.</span></li>
-  </ul>
-  <h3>Federal</h3>
-  <ul class="sources">
-    <li>National Hydrography Dataset<span class="what">U.S. Geological Survey. Rivers and creeks.</span></li>
-    <li>National Wetlands Inventory<span class="what">U.S. Fish and Wildlife Service.</span></li>
-    <li>Park unit boundaries<span class="what">National Park Service. Independence National Historical Park.</span></li>
-    <li><a href="https://www.weather.gov/documentation/services-web-api">Weather observations</a><span class="what">National Weather Service, Philadelphia International Airport (KPHL). Rain and snow on the map, and the temperature.</span></li>
-  </ul>
-  <h3>Other</h3>
-  <ul class="sources">
-    <li>Market-Frankford Line route<span class="what">SEPTA.</span></li>
-    <li><a href="https://opendataphilly.org/datasets/philadelphia-neighborhoods/">Philadelphia neighborhoods</a><span class="what">OpenDataPhilly, by Robert Cheetham, CC BY 4.0. Boundaries for the neighborhood prints.</span></li>
-    <li><a href="https://www3.septa.org/developer/">Live vehicle locations, routes and timetables</a><span class="what">SEPTA: TransitView and TrainView feeds, and its published GTFS timetable.</span></li>
-    <li>Building colors and materials, golf course features, rail tunnels<span class="what">&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, available under the Open Database License.</span></li>
+    <li>Map viewer<span class="what">OpenSeadragon, BSD 3-Clause licence (<a href="vendor/LICENSE-openseadragon.txt">its licence text</a>). It is served with these pages, not loaded from another site.</span></li>
+    <li>3D rendering<span class="what">three.js, MIT licence.</span></li>
+    <!-- How THIS copy was drawn, from its own map.json (about.js): the record the drawing run left, or a
+         sentence saying that none was kept. Never how another map was drawn. -->
+    <li id="drawing-method">Drawing method<span class="what">How a copy of the map was drawn is recorded with its tiles. It is shown here when this page can read the map.</span></li>
   </ul>
 
-  <h2>AI models and software</h2>
-  <ul class="sources">
-    <li>Drawing model<span class="what"><a href="https://huggingface.co/Qwen/Qwen-Image-Edit-2511">Qwen-Image-Edit-2511</a> (Qwen team, Alibaba; Apache 2.0), sped up with <a href="https://huggingface.co/lightx2v/Qwen-Image-Edit-2511-Lightning">Qwen-Image-Edit-2511-Lightning</a> (lightx2v; Apache 2.0).</span></li>
-    <li>Illustration style<span class="what">A custom style add-on (a LoRA) trained for this project on Philadelphia images generated with Google Gemini 3 Pro Image. Every tile on the map was drawn with it.</span></li>
-    <li>Software<span class="what">three.js (3D rendering), OpenSeadragon (map viewer), Modal (GPUs). Code written with Claude Code (Anthropic).</span></li>
-  </ul>
-
-  <h2>Inspiration</h2>
-  <p><a href="https://tiny.london">tiny.london</a> and <a href="https://isometric.nyc">isometric.nyc</a>.</p>
-
-  <p class="fine">Map version v18, frozen Nov. 9, 2026.</p>
+  <p class="fine">Made by the Pixel Media project. Not affiliated with Media Borough, Delaware County or any of the data providers.</p>
 </main>
-<!-- Visit counter (GoatCounter, Stephen's account; no cookies). Stripped from the offline copy by scripts/27_offline_copy.py. -->
-<script data-goatcounter="https://sstirling.goatcounter.com/count"
-        async src="https://gc.zgo.at/count.js"></script>
+<script type="module" src="about.js"></script>
 </body>
 </html>

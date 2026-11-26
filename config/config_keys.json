@@ -1,0 +1,33 @@
+{
+  "about": "Every top-level key an area config (config/<area>.json) may have, by group. pixelmedia.projection.load_config refuses a config with a key that is not listed here: every setting defaults to what the build always did when its key is absent, so a misspelt key would look like a switch that is off and say nothing. A new setting gets its name added here, in the group it belongs to, and nothing else: this file is data that load_config alone reads. It is no input of any step of the scene build or of the runner, so a new key rebuilds nothing by being listed (tests/test_projection.py scans the code for the keys it reads and fails when one is missing here). Only the top level is listed: the blocks (qa, facade_attrs, trees_lidar, footprints, lawn_landcover, ...) check their own keys where they are read.",
+  "groups": {
+    "the area, its camera and its frames": [
+      "name", "label", "bbox_wgs84", "projection_origin", "camera", "camera_distance_m", "max_height_m",
+      "clip_frames_to_area", "clip_to_city", "render_tile_frames"
+    ],
+    "where the data comes from": [
+      "imagery", "imagery_zoom", "lidar", "wgs84_to_nad83_m", "footprints"
+    ],
+    "buildings: shapes, heights, walls": [
+      "building_shapes", "roofs", "default_building_height_m", "height_outlier_ratio", "lidar_structures",
+      "water_level_m", "facades", "facade_attrs", "facades_unmatched", "wall_tint", "roof_tier_sides"
+    ],
+    "trees": [
+      "trees", "trees_lidar", "woods_trees", "tree_tint"
+    ],
+    "the ground photo and its steps": [
+      "ground_filter", "true_ortho", "true_ortho_options", "true_ortho_confirm", "shadow_correct", "shadows",
+      "photo_tone", "strip_balance", "lawn_correct", "lawn_landcover", "lawn_building_margin_m", "dried_ponds",
+      "lawn_skip_woods", "lawn_woods_mode", "golf_correct", "lidar_water_min_m2", "water_paint", "rail_paint"
+    ],
+    "bridges and vessels (the original pipeline's rivers)": [
+      "bridge_decks", "bridge_shadows", "bridge_structures", "bridge_towers", "bridge_bands", "vessels"
+    ],
+    "after the drawing: the water repaint and the tile map's credits": [
+      "repaint_river", "repaint_bodies", "repaint_round_plain", "credit_skip"
+    ],
+    "checks": [
+      "qa", "frame_check", "check_valid_polygons"
+    ]
+  }
+}

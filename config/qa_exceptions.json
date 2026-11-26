@@ -1,65 +1,87 @@
 {
-  "about": "Reviewed QA hits that may pass the region runner's gates (scripts/22_run_region.py, pixelphilly.region_runner). A needle matches an entry by id within one of its areas, or by position (within match_m meters, by lon/lat) and height (within match_h_m) in any area, since structure ids (s<region>-<part>) are renumbered per area. Alignment entries name one frame of one area. Add an entry only after checking the hit against the 2024 aerial; say what was checked in note.",
+  "about": "Reviewed QA hits that may pass the region runner's gates (scripts/22_run_region.py, pixelmedia.region_runner). A needle matches an entry by id within one of its areas, or by position (within match_m meters, by lon/lat) and height (within match_h_m) in any area, since part and structure ids are renumbered when the scene is rebuilt. Alignment entries name one frame of one area. Add an entry only after checking the hit against the aerial; say what was checked in note. Media: four steeples built up by reviewed roof shapes (config/roof_shapes.json) and one church tower, at the town's thresholds (config/media_borough.json, qa). The entries Pixel Philly kept here were reviewed against Philadelphia's data and are keyed by Philadelphia's ids and places; they are kept as test fixtures in tests/fixtures/reviewed/.",
   "match_m": 3.0,
   "match_h_m": 2.0,
   "needles": [
     {
-      "id": "310603-9",
+      "id": "447806091-55",
+      "name": "media_presbyterian_steeple",
       "areas": [
-        "downtown_lidar",
-        "south_lidar"
+        "media_borough"
       ],
-      "address": "905-11 WALNUT ST",
       "lonlat": [
-        -75.156289,
-        39.948598
+        -75.38884,
+        39.916488
       ],
-      "h_m": 51.29,
-      "reviewed": "2026-10-22",
-      "note": "6.5-8.8 m\u00b2, 51 m part kept because it matches the footprint's 49 m typical City height (approx_hgt 161 ft) while most of the footprint measures 13 m; the aerial is inconclusive (CHANGELOG Oct. 22; README Open issues)."
+      "h_m": 31.78,
+      "area_m2": 25.5,
+      "prisms": 3,
+      "reviewed": "2026-11-25",
+      "note": "The steeple of Media Presbyterian Church: a square tower of 41 m2 to 20.4 m with a spire above it, built up by the reviewed roof shape spire_media_presbyterian to the LiDAR's peak. Checked: the frames before and after at 3x (output/media_borough/audit/phaseB2c/integrate-shapes/pictures/a_needles_1.png), the LiDAR's cross-section of the steeple (output/media_borough/audit/phaseB2d/repair-roofs/pictures/r03_towers_elevation.png)."
     },
     {
-      "id": "s1459-0",
+      "id": "503323058-86",
+      "name": "nativity_bvm_steeple",
       "areas": [
-        "south_lidar"
+        "media_borough"
       ],
-      "address": null,
       "lonlat": [
-        -75.126297,
-        39.916283
+        -75.388237,
+        39.915937
       ],
-      "h_m": 40.86,
-      "reviewed": "2026-10-23",
-      "note": "Delaware River bulk-unloading crane at the terminal near 39.9163,-75.1263: a LiDAR structure with no footprint, 33 m\u00b2, 41 m. Checked on the 2024 aerial Oct. 27: the crane's boom and machinery house are there (Stephen shown)."
+      "h_m": 34.18,
+      "area_m2": 32.9,
+      "prisms": 5,
+      "reviewed": "2026-11-25",
+      "note": "The steeple of the Nativity of the Blessed Virgin Mary Church: a tower of 24 m2 to 22.2 m and a spire to the LiDAR's peak, built up by the reviewed roof shape spire_nativity_bvm. Checked: the frames before and after at 3x (output/media_borough/audit/phaseB2c/integrate-shapes/pictures/a_needles_1.png), the LiDAR's cross-section of the steeple (output/media_borough/audit/phaseB2d/repair-roofs/pictures/r03_towers_elevation.png)."
     },
     {
-      "id": "s1762-0",
+      "id": "381175490-36",
+      "name": "first_united_methodist_spire",
       "areas": [
-        "south_lidar"
+        "media_borough"
       ],
-      "address": null,
       "lonlat": [
-        -75.12585,
-        39.90468
+        -75.3948,
+        39.918474
       ],
-      "h_m": 46.2,
-      "reviewed": "2026-10-28",
-      "note": "Truss portal on the elevated Walt Whitman Bridge approach over the Packer Ave terminal: a LiDAR structure (7 m\u00b2, 46 m) at the green steel portal frame visible in the 2024 aerial. Real structure; the deck itself is masked as highway."
+      "h_m": 25.65,
+      "area_m2": 14.5,
+      "prisms": 5,
+      "reviewed": "2026-11-25",
+      "note": "The spire of First United Methodist Church, on the ridge of its roof: five prisms to the LiDAR's peak, built up by the reviewed roof shape spire_first_united_methodist. Checked: the frames before and after at 3x (output/media_borough/audit/phaseB2c/integrate-shapes/pictures/a_needles_1.png), the LiDAR's cross-section of the spire (output/media_borough/audit/phaseB2d/repair-roofs/pictures/r03_towers_elevation.png)."
     },
     {
-      "id": "21880-1",
+      "id": "373808286-77",
+      "name": "christ_church_steeple",
       "areas": [
-        "lower_northeast",
-        "upper_northeast"
+        "media_borough"
       ],
-      "address": "5245 BLEIGH AVE",
       "lonlat": [
-        -75.02494,
-        40.025434
+        -75.393145,
+        39.916632
       ],
-      "h_m": 40.61,
-      "reviewed": "2026-11-03",
-      "note": "Elevated water tower, a green tank on legs with a long shadow in the 2024 aerial. It's a real tall object, and its 40.6 m matches the City record of 137 ft (output/review/lower_northeast_needle_21880.jpg)."
+      "h_m": 20.33,
+      "area_m2": 19.9,
+      "prisms": 6,
+      "reviewed": "2026-11-25",
+      "note": "The steeple of Christ Church: a tower of 18 m2 with a spire to the LiDAR's peak, built up by the reviewed roof shape spire_christ_church. Checked: the frames before and after at 3x (output/media_borough/audit/phaseB2c/integrate-shapes/pictures/a_needles_1.png), the LiDAR's cross-section of the steeple (output/media_borough/audit/phaseB2d/repair-roofs/pictures/r03_towers_elevation.png)."
+    },
+    {
+      "id": "119841267-1",
+      "name": "first_baptist_church_tower",
+      "areas": [
+        "media_borough"
+      ],
+      "lonlat": [
+        -75.388611,
+        39.92046
+      ],
+      "h_m": 16.63,
+      "area_m2": 17.3,
+      "prisms": 1,
+      "reviewed": "2026-11-25",
+      "note": "The bell tower of the First Baptist Church of Media (the name is OpenStreetMap's): a square stone tower of 17 m2 at the church's north-west corner, 6 m above the roof beside it. No reviewed shape made it: the roofs module measured it. Checked: the January 2021 photo, which shows the tower and its shadow, and the December 2024 LiDAR, which shows a parapet round an open top (output/media_borough/audit/phaseB2c/integrate-shapes/pictures/s06_needle_119841267.png), and the frames before and after at 3x (output/media_borough/audit/phaseB2c/integrate-shapes/pictures/a_needles_1.png)."
     }
   ],
   "alignment": []

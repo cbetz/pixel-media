@@ -2,7 +2,7 @@
 //
 // scripts/05_build_scene.py writes the scene JSON this page loads; the
 // camera basis and per-frame frustums in it come from
-// src/pixelphilly/projection.py, so Python and WebGL agree to the pixel.
+// src/pixelmedia/projection.py, so Python and WebGL agree to the pixel.
 //
 // Coordinates: three.js x = local east, y = up, z = -(local north), meters.
 //
@@ -55,6 +55,24 @@ if (Math.max(texture.image.width, texture.image.height) > maxTex) {
 }
 texture.colorSpace = THREE.SRGBColorSpace;
 texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+// A texture file cut short on disk (a scene build killed while it wrote the
+// file) loads without any error: the image's load event fires and
+// image.decode() resolves. But its pixels never reach the GPU, and the ground
+// and every roof are then drawn black, frame after frame, without a word. So
+// the texture is uploaded here, before anything is drawn, and WebGL is asked
+// whether that worked (it answers INVALID_VALUE, 1281, for such a picture).
+{
+  const context = renderer.getContext();
+  while (context.getError() !== context.NO_ERROR);
+  renderer.initTexture(texture);
+  const error = context.getError();
+  if (error !== context.NO_ERROR) {
+    throw new Error(
+      `ground texture /${sceneData.ground.image} did not reach the GPU (WebGL error ${error}): ` +
+        "the file is damaged or cut short; build the scene again",
+    );
+  }
+}
 
 function setUVsFromPosition(geometry) {
   const pos = geometry.attributes.position;
@@ -86,13 +104,14 @@ const roofParts = [];
 const wallParts = [];
 const wallColors = [];
 // Façades from property records (05_build_scene.py "facades": "opa"; see
-// src/pixelphilly/facades.py). Only when some building has one, so scenes
+// src/pixelmedia/facades.py). Only when some building has one, so scenes
 // without façade data render exactly as before.
 const facadeOn = sceneData.buildings.some((b) => b.facade);
 const wallFacade = []; // per vertex: style id (0 = none), floor height m, bay spacing m, band flags
 const wallWindow = []; // per vertex: window color
 const wallTop = []; // per vertex: the building part's height (cornice)
 const wallFront = []; // per vertex: up to two street-facing directions (east, north); zeros = every wall
+const wallUp = []; // per vertex: height of the ground floor and of the floors above it (facade f0, fu); zeros = one
 
 function shapeFromRings(rings) {
   const toVec = ([e, n]) => new THREE.Vector2(e, n);
@@ -125,6 +144,14 @@ for (const b of sceneData.buildings) {
   const flat = b.roof_rgb
     ? new THREE.Color().setRGB(b.roof_rgb[0] / 255, b.roof_rgb[1] / 255, b.roof_rgb[2] / 255, THREE.SRGBColorSpace)
     : null;
+  // "sides": "roof" (a tier of a pitched roof; 05_build_scene.py, "roof_tier_sides":
+  // "photo"): the prism's sides are roof, not wall. They wear what its top
+  // wears, unlit: the aerial at their plan position (each side shows the
+  // photo along its own outline), or the flat roof_rgb. A stack of tiers then
+  // reads as one slope carrying the photo, not as a staircase whose risers
+  // are lit like walls. Paint only: the geometry, and so the mask and the
+  // alignment check, are the same with or without the key.
+  const roofSides = b.sides === "roof";
   // count vertices of wall-lit triangles, with matching per-vertex attributes
   const pushWall = (slicePos, sliceNrm, count) => {
     wallParts.push([slicePos, sliceNrm]);
@@ -135,10 +162,14 @@ for (const b of sceneData.buildings) {
           wallFacade.push(f.s, f.f, f.p, f.b);
           wallWindow.push(win.r, win.g, win.b);
           wallFront.push(...(f.d || [0, 0, 0, 0]));
+          // two heights only where both are given: with one of them alone the prism has the one floor height f
+          const two = f.f0 > 0 && f.fu > 0;
+          wallUp.push(two ? f.f0 : 0, two ? f.fu : 0);
         } else {
           wallFacade.push(0, 1, 1, 0);
           wallWindow.push(0, 0, 0);
           wallFront.push(0, 0, 0, 0);
+          wallUp.push(0, 0);
         }
         wallTop.push(b.h);
       }
@@ -148,7 +179,14 @@ for (const b of sceneData.buildings) {
     const slicePos = pos.slice(g.start * 3, (g.start + g.count) * 3);
     const sliceNrm = nrm.slice(g.start * 3, (g.start + g.count) * 3);
     if (g.materialIndex !== 0) {
-      pushWall(slicePos, sliceNrm, g.count);
+      if (!roofSides) {
+        pushWall(slicePos, sliceNrm, g.count);
+      } else if (flat) {
+        flatParts.push([slicePos, sliceNrm]);
+        for (let i = 0; i < g.count; i++) flatColors.push(flat.r, flat.g, flat.b);
+      } else {
+        roofParts.push([slicePos, sliceNrm]);
+      }
     } else if (!z0 && !flat) {
       // Ordinary building: both caps take the aerial (the bottom one sits
       // on the ground, facing down, and is never seen)
@@ -212,9 +250,14 @@ if (facadeOn) {
   wallGeom.setAttribute("facadeWin", new THREE.BufferAttribute(new Float32Array(wallWindow), 3));
   wallGeom.setAttribute("facadeTop", new THREE.BufferAttribute(new Float32Array(wallTop), 1));
   wallGeom.setAttribute("facadeFront", new THREE.BufferAttribute(new Float32Array(wallFront), 4));
+  wallGeom.setAttribute("facadeUp", new THREE.BufferAttribute(new Float32Array(wallUp), 2));
   // Procedural façade, no textures or UVs: the floor comes from world
   // height / floor height, the bay from the position along the wall (world
   // x/z projected on the wall's horizontal direction, from its normal).
+  // A prism may carry two floor heights (facade "f0", "fu": the ground floor
+  // and the floors above it; pixelmedia.facade_attrs.scene_fields), for a
+  // wing that keeps its building's porch or shopfront line under floors of
+  // its own; without them every floor is "f" high, as it always was.
   // Windows per floor and bay (dark panes with a 1 px lighter sill); band
   // flags (facades.BAND_*): 1 storefront (bulkhead, glass with mullions,
   // dark sign band), 2 porch (light porch-roof trim at about one floor, a
@@ -233,7 +276,9 @@ attribute vec4 facadeA;
 attribute vec3 facadeWin;
 attribute float facadeTop;
 attribute vec4 facadeFront;
+attribute vec2 facadeUp;
 varying vec4 vFacadeFront;
+varying vec2 vFacadeUp;
 varying vec4 vFacade;
 varying vec3 vFacadeWin;
 varying float vFacadeTop;
@@ -247,6 +292,7 @@ vFacade = facadeA;
 vFacadeWin = facadeWin;
 vFacadeTop = facadeTop;
 vFacadeFront = facadeFront;
+vFacadeUp = facadeUp;
 vFacadePos = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vFacadeN = normal;`,
       );
@@ -260,6 +306,7 @@ varying float vFacadeTop;
 varying vec3 vFacadePos;
 varying vec3 vFacadeN;
 varying vec4 vFacadeFront;
+varying vec2 vFacadeUp;
 bool facadeIsFront() {
   // three.js z = -north, so the wall's (east, north) normal is (x, -z)
   vec2 n = normalize(vec2(vFacadeN.x, -vFacadeN.z) + 1e-6);
@@ -273,6 +320,20 @@ vec3 facadeColor(vec3 wall) {
   float y = vFacadePos.y;
   float fl = floor(y / fh);
   float yf = y - fl * fh; // meters above this floor's base
+  if (vFacadeUp.x > 0.0) {
+    // Two floor heights (facade f0, fu; pixelmedia.facade_attrs.scene_fields): the ground floor is f0
+    // high, the floors above it fu, so a porch or shopfront keeps its building's line on a wing whose
+    // own floors differ, with whole rows of windows above it. fh is this floor's height from here on
+    if (y < vFacadeUp.x) {
+      fl = 0.0;
+      yf = y;
+      fh = vFacadeUp.x;
+    } else {
+      fl = 1.0 + floor((y - vFacadeUp.x) / vFacadeUp.y);
+      yf = y - vFacadeUp.x - (fl - 1.0) * vFacadeUp.y;
+      fh = vFacadeUp.y;
+    }
+  }
   vec2 t = normalize(vec2(-vFacadeN.z, vFacadeN.x) + 1e-6);
   float fx = fract(dot(vFacadePos.xz, t) / sp);
   vec3 c = wall;
@@ -362,6 +423,22 @@ const tint = new THREE.Color();
 // Fixed seed so every run renders identical trees
 let seed = 12345;
 const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+// One sequence for all balls gives each its tint by its place in the list:
+// drop one tree and every ball after it changes color. With "tree_tint":
+// "position" in the scene (05_build_scene.py, config "tree_tint") each ball
+// starts the same generator from a seed made of its own position, to the
+// centimeter: a ball keeps its tint whatever else is in the list. Without
+// the key the tints are the ones they always were.
+const tintByPosition = sceneData.tree_tint === "position";
+const positionSeed = (e, n) => {
+  let h = Math.imul(Math.round(e * 100) | 0, 0x9e3779b1) ^ Math.imul(Math.round(n * 100) | 0, 0x85ebca77);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 12;
+  h = Math.imul(h, 0x297a2d39);
+  h ^= h >>> 15;
+  return h >>> 0;
+};
 sceneData.trees.forEach(([e, n, r], i) => {
   m.compose(
     new THREE.Vector3(e, 1.5 + r * 1.1, -n),
@@ -369,6 +446,7 @@ sceneData.trees.forEach(([e, n, r], i) => {
     new THREE.Vector3(r, r * 0.9, r),
   );
   trees.setMatrixAt(i, m);
+  if (tintByPosition) seed = positionSeed(e, n);
   tint.setHSL(0.27 + rand() * 0.06, 0.35 + rand() * 0.15, 0.3 + rand() * 0.08, THREE.SRGBColorSpace);
   trees.setColorAt(i, tint);
 });

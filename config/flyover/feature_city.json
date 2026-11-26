@@ -3,7 +3,7 @@
   "version": "v18",
   "size": [1920, 1080],
   "fps": 30,
-  "label": "pixelphilly.sstirling.com",
+  "label": "pixelmedia.invalid",
   "start": {"name": "Center City towers", "lonlat": [-75.1660, 39.9530], "z": 100, "scale": 2.0, "caption": "All of Philadelphia, as pixel art"},
   "shots": [
     {"name": "pan across Center City", "seconds": 1.0, "by": [130, -30]},

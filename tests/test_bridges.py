@@ -7,7 +7,7 @@ pixels the raw drawing drew as water. Synthetic pixels."""
 import numpy as np
 from shapely.geometry import LineString
 
-from pixelphilly import bridges, waterpaint
+from pixelmedia import bridges, waterpaint
 
 RIVER_RENDER = (108, 101, 64)
 DRAWN_RIVER = (120, 112, 80)  # the model's brownish water
@@ -592,7 +592,7 @@ def test_suspension_structures_for_is_a_no_op_without_the_flag():
 def test_every_bridge_structure_value_is_sourced_or_an_estimate_with_a_reason():
     import json
 
-    from pixelphilly.projection import REPO_ROOT
+    from pixelmedia.projection import REPO_ROOT
 
     conf = json.loads((REPO_ROOT / "config" / "bridge_structures.json").read_text())
     assert "ODbL" in conf["about"] and "PASDA" in conf["about"]
@@ -805,7 +805,7 @@ def test_structure_corridor_clips_band_lines_on_the_modeled_bridges_only():
 
 
 def _cam():
-    from pixelphilly.projection import IsoCamera
+    from pixelmedia.projection import IsoCamera
 
     return IsoCamera(54.0, 45.0, 0.293)
 

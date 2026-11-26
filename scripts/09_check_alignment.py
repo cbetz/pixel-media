@@ -2,7 +2,7 @@
 
 For each frame, the renderer draws buildings white on black (mask mode). The
 same buildings are projected independently in Python with
-pixelphilly.projection and rasterized: each building's silhouette is the
+pixelmedia.projection and rasterized: each building's silhouette is the
 union of its footprint at ground level, its roof at full height, and every
 wall quad between them. The two masks are compared:
 
@@ -25,9 +25,9 @@ from PIL import Image, ImageDraw
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
-from pixelphilly.projection import IsoCamera, REPO_ROOT, area_dir, load_config
-from pixelphilly.qa import alignment_failed
-from pixelphilly.scenes import scene_paths
+from pixelmedia.projection import IsoCamera, REPO_ROOT, area_dir, load_config
+from pixelmedia.qa import alignment_failed
+from pixelmedia.scenes import scene_paths
 
 MAX_SHIFT = 4
 
@@ -153,7 +153,7 @@ def main():
         row = {"frame": f["name"], "iou": round(iou, 4), "iou_1px": round(tiou, 4), "best_shift_px": [dx, dy],
                "building_px": int(np.count_nonzero(expected))}
         report.append(row)
-        # The rule (and why) is in pixelphilly.qa.alignment_failed
+        # The rule (and why) is in pixelmedia.qa.alignment_failed
         if alignment_failed(row):
             failures.append(row)
         if f["name"] == "frame_02_02":

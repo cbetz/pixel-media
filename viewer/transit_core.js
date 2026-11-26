@@ -1,17 +1,19 @@
 // Pure functions for the live transit layer (viewer/transit.js): route
-// shapes, snapping, motion, the El timetable and sprite choice. No DOM and
-// no imports, so tests/test_transit_viewer.py can run them in Chromium.
+// shapes, snapping, motion, sprite choice and the words of the status line.
+// No DOM and no imports, so tests/test_transit_viewer.py can run them in
+// Chromium. From Pixel Philly; what was that city's alone (its elevated line
+// and that line's timetable) is not here.
 //
-// Units: map image pixels (the v18 Deep Zoom image), the same space as
+// Units: map image pixels (the map's Deep Zoom image), the same space as
 // projection.js lonLatToPx. A shape is a route polyline from
-// output/philly/transit/<gtfs>/routes/<route>.json (scripts/35_build_transit.py);
+// output/media/transit/<gtfs>/routes/<route>.json (scripts/35_build_transit.py);
 // "along" is the distance in map px from its start. GTFS shapes are
 // directional (each direction of a route has its own), so moving forward on
 // a shape means a larger "along".
 
 export const MAX_SNAP_PX = 60;      // about 15-18 m: farther than that from every shape, a vehicle is off-route (detour, garage)
 // Trains: TrainView positions sit a median 29 px from the GTFS track and a quarter
-// are past 51 px (Nov. 18 recording), and rail corridors are several tracks wide
+// are past 51 px (the parent's recording of Nov. 18), and rail corridors are several tracks wide
 export const RAIL_SNAP_PX = 120;    // about 30-40 m
 // Another line's track costs this much extra, so where lines share a corridor a
 // train stays on its own line's shape
@@ -122,8 +124,8 @@ export function projectOnto(shape, x, y) {
 // already moving along tells them apart. Returns {shape, along, dist} or
 // null when no shape is within maxPx.
 // Options: maxPx (RAIL_SNAP_PX for trains); others, shapes of other lines a
-// vehicle may also be on (trains run through Center City onto other lines'
-// track, and TrainView's line label can name the line a train runs next),
+// vehicle may also be on (where lines share track a train runs onto another
+// line's, and TrainView's line label can name the line a train runs next),
 // each costing OTHER_LINE_PX more than the vehicle's own.
 export function snap(shapes, x, y, prev = null, { maxPx = MAX_SNAP_PX, others = [] } = {}) {
   let best = null, bestCost = Infinity;
@@ -166,8 +168,8 @@ export const HOP_PX = 30; // shorter moves (snapping onto the road, GPS jitter) 
 export function planMove(from, to, inv = IDENTITY, { maxPx = MAX_SNAP_PX, track = false } = {}) {
   if (from.shape && to.shape) {
     // From where the vehicle is now, measured along the shape it is moving onto: the
-    // same shape, or another one on the same track (a train through Center City onto
-    // another line, or the other direction's shape after a wrong first guess)
+    // same shape, or another one on the same track (a train running onto another
+    // line, or the other direction's shape after a wrong first guess)
     let a0 = from.along;
     if (from.shape !== to.shape) {
       const p = projectOnto(to.shape, from.x, from.y);
@@ -215,61 +217,6 @@ export function motionAt(m, f) {
   return { x: m.x0 + (m.end.x - m.x0) * t, y: m.y0 + (m.end.y - m.y0) * t, bearing: m.bearing };
 }
 
-// --- the El timetable ------------------------------------------------------------------
-// el_schedule.json: patterns [{shape, stops: [[s after first departure, px along], ...]}],
-// trips [[pattern, first departure s after midnight, service id]], services {"YYYYMMDD": [ids]}.
-
-const NY = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23",
-  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-
-// The service day and seconds since midnight in Philadelphia
-export function nyClock(date) {
-  const p = Object.fromEntries(NY.formatToParts(date).map((x) => [x.type, x.value]));
-  return { ymd: `${p.year}${p.month}${p.day}`, secs: +p.hour * 3600 + +p.minute * 60 + +p.second + date.getMilliseconds() / 1000 };
-}
-
-function shiftYmd(ymd, days) {
-  const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8) + days));
-  return d.toISOString().slice(0, 10).replaceAll("-", "");
-}
-const weekday = (ymd) => new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8))).getUTCDay();
-
-// The services for a day. Past the end of the timetable (SEPTA publishes a
-// new one every few weeks), use the last day it covers that falls on the same
-// weekday, and say so.
-export function servicesFor(schedule, ymd) {
-  if (schedule.services[ymd]) return { ids: schedule.services[ymd], fallback: null };
-  const days = Object.keys(schedule.services).sort();
-  const same = days.filter((d) => weekday(d) === weekday(ymd));
-  const pick = same.length ? same[same.length - 1] : days[days.length - 1];
-  return { ids: pick ? schedule.services[pick] : [], fallback: pick || null };
-}
-
-// El trains running at `date`: [{trip index, shape id, along}]. Trips that
-// started the day before and run past midnight (GTFS times past 24:00) count too.
-export function elTrains(schedule, date) {
-  const { ymd, secs } = nyClock(date);
-  const out = [];
-  let fallback = null;
-  for (const [day, t] of [[ymd, secs], [shiftYmd(ymd, -1), secs + 86400]]) {
-    const svc = servicesFor(schedule, day);
-    if (day === ymd) fallback = svc.fallback;
-    const ids = new Set(svc.ids);
-    schedule.trips.forEach(([pi, t0, sid], i) => {
-      if (!ids.has(sid)) return;
-      const stops = schedule.patterns[pi].stops;
-      const tt = t - t0;
-      if (tt < 0 || tt > stops[stops.length - 1][0]) return;
-      let k = 0;
-      while (k + 1 < stops.length - 1 && stops[k + 1][0] <= tt) k++;
-      const [ta, da] = stops[k], [tb, db] = stops[k + 1] || stops[k];
-      const f = tb > ta ? Math.min(1, (tt - ta) / (tb - ta)) : 1;
-      out.push({ trip: i, shape: schedule.patterns[pi].shape, along: da + (db - da) * f });
-    });
-  }
-  return { trains: out, fallback };
-}
-
 // --- sprites and cars -----------------------------------------------------------------------
 export function pickByBearing(sprites, bearing) {
   let best = sprites[0], bd = Infinity;
@@ -308,9 +255,12 @@ export function carLayout(shape, centerAlong, kind, cars, inv = shape.inv || IDE
   return out;
 }
 
-// Track behind the start of a shape. Six Regional Rail lines' shapes start at
-// 30th Street, so a train there sat at its shape's very start and carLayout
-// had nowhere to put its trailing cars: only the lead car was drawn (Nov. 18).
+// Track behind the start of a shape. A shape can start in the middle of the
+// network (in the parent's city six lines' shapes start at one station), so a
+// train there sat at its shape's very start and carLayout had nowhere to put
+// its trailing cars: only the lead car was drawn. On this map a shape that
+// starts at the edge of drawn ground has no track behind it, and a train
+// coming in gets its cars one by one (carLayout).
 // The track that leads into the start is another shape passing within
 // EXTEND_JOIN_PX of it in the same direction; up to EXTEND_BACK_M of it is
 // prepended to a copy of the shape, stored as shape.ext = {shape, offset (px
@@ -350,9 +300,9 @@ export function extendBack(shape, candidates, inv = shape.inv || IDENTITY) {
 // The cars of a vehicle at `pos` that can be seen: laid out on its track
 // (carLayout), less any car whose middle is in a tunnel when hideTunnels is
 // set. Each car is checked on its own, so a train going into a tunnel loses
-// its cars one by one (Nov. 18: the whole train vanished when its lead car
-// went underground west of the river). Off its route, a vehicle is one car
-// facing its bearing.
+// its cars one by one (not the whole train at once when its lead car goes
+// underground). This town has no tunnel: its shapes' "tunnels" are empty, and
+// nothing is hidden. Off its route, a vehicle is one car facing its bearing.
 export function trackCars(pos, kind, n, inv = IDENTITY, hideTunnels = false) {
   if (!pos.shape) return [{ x: pos.x, y: pos.y, bearing: pos.bearing ?? 0, sprite: pickByBearing(kind.sprites, pos.bearing ?? 0) }];
   // On the shape extended back (extendBack), when there is one: the same track
@@ -361,16 +311,6 @@ export function trackCars(pos, kind, n, inv = IDENTITY, hideTunnels = false) {
   const shape = ext ? ext.shape : pos.shape;
   const cars = carLayout(shape, pos.along + (ext ? ext.offset : 0), kind, n, inv);
   return hideTunnels ? cars.filter((c) => !inTunnel(shape, c.along)) : cars;
-}
-
-// TrainView reports trains it can't locate at one fixed point in Suburban
-// Station, even when their current stop is miles away (7 of 24 trains in
-// tests/fixtures/septa/trainview.json). SEPTA doesn't document it; it was
-// observed in the feed. Compared at 5 decimal places (about 1 m), since the
-// feed is rounded to 6.
-export const PLACEHOLDER = [-75.1677778, 39.9538889];
-export function isPlaceholder(lon, lat) {
-  return Math.round(lon * 1e5) === Math.round(PLACEHOLDER[0] * 1e5) && Math.round(lat * 1e5) === Math.round(PLACEHOLDER[1] * 1e5);
 }
 
 // Trees: a tree mask pixel at map y `py` stores d, how many map px below it its
@@ -392,12 +332,51 @@ export function pointInPolygon(flat, x, y) {
   return inside;
 }
 
-// "Route 23 bus to Center City, 3 min. late" (AP style; lateness straight from SEPTA)
-export function describe(v) {
+// "Route D1 trolley to Media, 3 min. late" (AP style; lateness straight from
+// SEPTA). A vehicle of the made-up replay (statusText below) says that it is one.
+export function describe(v, madeUp = false) {
   const late = v.late === null || v.late === undefined ? "" :
     v.late === 0 ? ", on time" : v.late > 0 ? `, ${v.late} min. late` : `, ${-v.late} min. early`;
   const to = v.dest ? ` to ${v.dest}` : "";
-  if (v.kind === "el") return "Market-Frankford Line train (scheduled position; SEPTA publishes no live El locations)";
-  if (v.kind === "rail") return `${v.line} Line train ${v.id}${to}${late}`;
-  return `Route ${v.route} ${v.kind === "trolley" ? "trolley" : "bus"}${to}${late}`;
+  const text = v.kind === "rail" ? `${v.line} Line train ${v.id}${to}${late}`
+    : `Route ${v.route} ${v.kind === "trolley" ? "trolley" : "bus"}${to}${late}`;
+  return madeUp ? `${text} (made up for a try-out, not a real vehicle)` : text;
+}
+
+// --- the status line ---------------------------------------------------------------------
+export const STALE_S = 120; // the feed's file older than this: its vehicles may be anywhere by now
+
+// "9:41 p.m." in the town's time (AP style). No seconds: the line is read
+// out by screen readers when it changes, and a new file comes every 15 s.
+export function clockText(unixS) {
+  return new Date(unixS * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit",
+    timeZone: "America/New_York" }).replace("AM", "a.m.").replace("PM", "p.m.");
+}
+
+const COUNT = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+
+// The words under the search box for the state of the feed.
+//   fetched: the "fetched" time of the last file read (unix s), 0 before the first
+//   nowS:    the time now (unix s)
+//   count:   vehicles on the map: on drawn ground, not the length of the file
+//            (the feed keeps a box that is wider than what is drawn)
+//   madeUp:  the file says its vehicles are made up (scripts/38b_live_replay.py
+//            writes "made_up": true; SEPTA's own file has no such key)
+//   failed:  the last request for the file failed
+// The town is small: by the timetable the map holds one or two vehicles and at
+// times none, and a line that only gave a time would leave a visitor looking
+// at empty streets and wondering. So the line counts, and says "no" plainly.
+// "p.m." ends a sentence without a second period.
+export function statusText({ fetched = 0, nowS, count = 0, madeUp = false, failed = false }) {
+  if (!fetched) return failed ? "Live transit is unavailable right now." : "Loading live transit…";
+  const t = clockText(fetched);
+  const stale = nowS - fetched > STALE_S;
+  if (madeUp) {
+    if (stale) return `Made-up vehicles for a try-out, not SEPTA's: the replay has not moved since ${t}`;
+    const n = count === 0 ? "none on the map right now" : `${(COUNT[count] ?? String(count)).toLowerCase()} on the map`;
+    return `Made-up vehicles for a try-out, not SEPTA's: ${n}; updated at ${t}`;
+  }
+  if (stale) return `SEPTA's live data hasn't updated since ${t}; vehicles may be out of date.`;
+  const n = `${COUNT[count] ?? count} SEPTA vehicle${count === 1 ? "" : "s"} on the map${count === 0 ? " right now" : ""}`;
+  return `${n}; updated at ${t}`;
 }

@@ -1,7 +1,9 @@
 """Live weather: the Worker (worker/septa-live.js weatherKind, weatherRecord) and
 its local stand-in (scripts/38_live_feed.py) must agree on what animation an NWS
 observation gives, and the viewer (viewer/weather.js activeWeather) must ignore
-stale observations.
+stale observations. The viewer's words say where the reading comes from (the
+airport, not the town), and its sun rises and sets on the map's own place.
+The layer in the page is tested in tests/test_viewer.py.
 
 Cases are synthetic (tests/fixtures/weather/present_weather_cases.json): METAR
 weather codes as the National Weather Service reports them in presentWeather."""
@@ -11,7 +13,7 @@ import json
 
 import pytest
 
-from pixelphilly.projection import REPO_ROOT
+from pixelmedia.projection import REPO_ROOT
 
 CASES = json.loads((REPO_ROOT / "tests" / "fixtures" / "weather" / "present_weather_cases.json").read_text())["cases"]
 _spec = importlib.util.spec_from_file_location("live_feed", REPO_ROOT / "scripts" / "38_live_feed.py")
@@ -42,7 +44,8 @@ def js():
         page = browser.new_page()
         page.set_content("<html></html>")
         page.add_script_tag(content=worker + "\nwindow.W = { weatherKind, weatherRecord, weatherThunder };", type="module")
-        page.add_script_tag(content=viewer + "\nwindow.V = { activeWeather, tempReading, textRows, sunIsDown, describeWeather }; window.__ready = true;", type="module")
+        page.add_script_tag(content=viewer + "\nwindow.V = { activeWeather, tempReading, textRows, sunIsDown, describeWeather, MEDIA,"
+                                             " STATION_NAME }; window.__ready = true;", type="module")
         page.wait_for_function("window.__ready === true && !!window.W")
 
         def run(expr, arg=None):
@@ -96,7 +99,7 @@ def test_temp_badge_reading(js):
         (-5, "sun"), None, None, None]
 
 
-# Sunrise in Philadelphia on Nov. 19, 2026 is about 6:52 a.m. EST (11:52 UTC)
+# Sunrise at Media on Nov. 19, 2026 is about 6:52 a.m. EST (11:52 UTC)
 # and sunset about 4:39 p.m. EST (21:39 UTC); times are checked well clear of both
 @pytest.mark.parametrize("iso,down", [
     ("2026-11-19T11:30:00Z", True), ("2026-11-19T12:15:00Z", False), ("2026-11-19T17:00:00Z", False),
@@ -106,6 +109,31 @@ def test_temp_badge_reading(js):
 def test_sun_is_down(js, iso, down):
     from datetime import datetime
     assert js("return V.sunIsDown(arg);", datetime.fromisoformat(iso).timestamp()) is down
+
+
+# The airport's own coordinates, as viewer/weather.js held them when the sun was taken there
+AIRPORT = {"lat": 39.8721, "lon": -75.2411}
+
+
+def test_the_sun_sets_on_the_map_not_on_the_airport(js):
+    # The airport lies 0.15 degrees east of Media, so its sun sets about half a minute earlier. In between,
+    # the sun is still up over the map: the badge of a clear sky shows a sun there, whatever the airport's does
+    found = js("""const sunset = (lat, lon) => { let a = arg.day, b = arg.day + 8 * 3600;   // noon to 8 p.m.: up, then down
+                    while (b - a > 0.5) { const m = (a + b) / 2; if (V.sunIsDown(m, lat, lon)) b = m; else a = m; }
+                    return b; };
+                  return [sunset(V.MEDIA.lat, V.MEDIA.lon), sunset(arg.airport.lat, arg.airport.lon), V.MEDIA];""",
+               {"day": DAY, "airport": AIRPORT})
+    at_media, at_airport, media = found
+    assert 25 < at_media - at_airport < 50, "about 36 s of sun time between the two"
+    assert 39.91 < media["lat"] < 39.93 and -75.40 < media["lon"] < -75.38, "the default place is in the borough"
+    between = (at_media + at_airport) / 2
+    rec = {"observed": between - 600, "temp_c": 10, "kind": None, "text": "Clear"}
+    got = js("""return [V.sunIsDown(arg.t), V.sunIsDown(arg.t, arg.airport.lat, arg.airport.lon),
+                        V.tempReading(arg.rec, arg.t).icon, V.tempReading(arg.rec, arg.t, arg.airport).icon,
+                        V.tempReading(arg.rec, arg.t, {lat: 39.9208, lon: -75.3888}).icon];""",
+             {"t": between, "airport": AIRPORT, "rec": rec})
+    # no place given: the town's; the airport's place: its own sunset; a map's fit centre handed over: the map's
+    assert got == [False, True, "sun", "moon", "sun"]
 
 
 def test_badge_night_comes_from_the_clock_not_nws(js):
@@ -141,8 +169,31 @@ def test_thunderstorm_in_viewer(js):
              " V.tempReading(arg.dry, arg.day).icon, V.describeWeather(V.activeWeather(arg.rec, arg.day)),"
              " V.describeWeather(V.activeWeather(arg.dry, arg.day))];", {"rec": rec, "dry": dry, "day": DAY})
     assert got == [{"kind": "rain", "intensity": "heavy", "thunder": True}, {"kind": None, "intensity": "moderate", "thunder": True},
-                   "storm", "storm", "Heavy rain and thunder at Philadelphia International Airport.",
-                   "Thunder at Philadelphia International Airport."]
+                   "storm", "storm", "Heavy rain and thunder reported at Philadelphia International Airport, about 9 miles from Media.",
+                   "Thunder reported at Philadelphia International Airport, about 9 miles from Media."]
+
+
+def test_every_wording_says_where_the_reading_comes_from(js):
+    # D3: the station is the airport, 9 miles away. No line may read as the weather in the town itself
+    said = js("""return ["snow", "rain", "mix"].flatMap((kind) => ["light", "moderate", "heavy"].map((intensity) =>
+                   V.describeWeather({kind, intensity, thunder: false}))).concat([V.STATION_NAME]);""")
+    assert said[-1] == "Philadelphia International Airport"
+    assert said[:3] == ["Light snow reported at Philadelphia International Airport, about 9 miles from Media.",
+                        "Snow reported at Philadelphia International Airport, about 9 miles from Media.",
+                        "Heavy snow reported at Philadelphia International Airport, about 9 miles from Media."]
+    assert all(s.endswith(" reported at Philadelphia International Airport, about 9 miles from Media.") for s in said[:-1])
+    assert said[7] == "Rain and snow reported at Philadelphia International Airport, about 9 miles from Media."
+    # A kind switched on by hand to see how it looks is no report, and is not passed off as one
+    forced = js("return [V.describeWeather({kind: 'snow', intensity: 'heavy', thunder: false}, true),"
+                " V.describeWeather({kind: 'rain', intensity: 'moderate', thunder: true}, true), V.describeWeather(null, true)];")
+    assert forced == ["Heavy snow, switched on for a try-out: not a weather report.",
+                      "Rain and thunder, switched on for a try-out: not a weather report.", ""]
+    assert not [s for s in forced if "Airport" in s or "reported at" in s]
+    # The distance the words give is the one between the airport and the town
+    from pyproj import Geod
+    media = js("return V.MEDIA;")
+    miles = Geod(ellps="WGS84").inv(media["lon"], media["lat"], AIRPORT["lon"], AIRPORT["lat"])[2] / 1609.344
+    assert 8.5 < miles < 9.5, miles
 
 
 def test_pixel_font_covers_what_the_badge_draws(js):
@@ -157,3 +208,10 @@ def test_viewer_ignores_stale_or_dry_weather(js):
     got = js("return [V.activeWeather(arg.rec, arg.now), V.activeWeather({...arg.rec, observed: arg.now - 3 * 3600}, arg.now),"
              " V.activeWeather({...arg.rec, kind: null}, arg.now), V.activeWeather(null, arg.now)];", {"rec": rec, "now": NOW})
     assert got == [{"kind": "snow", "intensity": "light", "thunder": False}, None, None, None]
+    # The record is a file: a kind this module does not know is no weather (it was drawn as rain, and its
+    # name went into the status line), and an unknown intensity is an ordinary one (it drew no particle)
+    odd = js("return [V.activeWeather({...arg.rec, kind: 'constructor'}, arg.now), V.activeWeather({...arg.rec, kind: 'hail'}, arg.now),"
+             " V.activeWeather({...arg.rec, kind: 'frogs', thunder: true}, arg.now),"
+             " V.activeWeather({...arg.rec, intensity: 'toString'}, arg.now)];", {"rec": rec, "now": NOW})
+    assert odd == [None, None, {"kind": None, "intensity": "light", "thunder": True},
+                   {"kind": "snow", "intensity": "moderate", "thunder": False}]

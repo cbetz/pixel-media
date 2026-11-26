@@ -1,35 +1,68 @@
-"""Download rail centerlines for the area, to mask elevated rail decks out
-of LiDAR structures (pixelphilly.lidar.structures), as 04d does for
-expressways.
+"""Download rail and trolley track centrelines for the area from
+OpenStreetMap.
 
-- SEPTA Highspeed Lines, route L (the Market-Frankford El), from SEPTA's
-  ArcGIS open data. Elevated along Front St and Kensington Ave; the line also
-  runs underground under Market St downtown, where masking does nothing
-  harmful (no LiDAR structure there). Route B (Broad Street Line) is
-  underground in North Philly and is not fetched. No formal license on the
-  item; OpenDataPhilly lists SEPTA data as "Public Use; Free". Credit: SEPTA.
-- City of Philadelphia Railroad Lines (traced from aerials, updated 2004),
-  fcode 1700. The fcode values are undocumented; 1700 matched surface track
-  (it overlays the El and Regional Rail) and 1701 the underground Broad
-  Street Line, by comparison with SEPTA's lines (Oct. 23, 2026).
+Used to keep rail decks out of LiDAR structures
+(pixelmedia.lidar.structures, through rail_mask in
+scripts/05_build_scene.py), as 04d does for expressways: rail_mask buffers
+every track in <area>_rail.geojson by 5 m each side. Masking track at grade
+costs nothing, since it never rises 2.5 m to become a structure.
 
-Writes data/raw/<area>_rail_el.geojson and data/raw/<area>_rail.geojson.
-Usage: PP_AREA=north_lidar uv run python scripts/04e_fetch_rail.py
+Source: OpenStreetMap through the Overpass API, the live map at the time of
+the fetch. License: ODbL 1.0; credit "© OpenStreetMap contributors".
+
+Fetched: ways tagged railway = rail, light_rail or tram, one line per track
+(main tracks, yard tracks and crossovers alike). Around Media that is
+SEPTA's Media/Wawa Regional Rail line, which runs along the borough's
+southern edge without entering it (two main tracks, yard tracks and
+crossovers, some of it on bridges; OSM names it "West Chester Line"), and
+the D1 trolley, the old Route 101 (railway=tram, "Media Line"): a single
+track in the roadway of State Street, two tracks east of Providence Road.
+
+Writes
+- data/raw/<area>_rail_overpass.json: the Overpass reply, without the
+  contact and address tags of its ways (pixelmedia.sources.CONTACT_TAGS; the
+  manifest entry counts them under "tags_removed").
+- data/raw/<area>_rail.geojson: one LineString per track with `railway`
+  (rail, light_rail or tram), `name` (null where OSM has none, as on yard
+  tracks) and `osm_id`.
+
+There is no <area>_rail_el.geojson for Media. The original pipeline fetched
+one for Philadelphia's Market-Frankford elevated line; rail_mask reads
+whichever of the two files exist.
+
+Coordinates are OpenStreetMap's own, not shifted into the working frame
+(1 m against a 5 m buffer). The fetch itself is fetch_lines in
+04h_fetch_streets.py, shared with the streets and expressway scripts.
+
+Usage: PM_AREA=media_borough uv run python scripts/04e_fetch_rail.py
 """
 
-from pixelphilly.projection import load_config
-from pixelphilly.sources import fetch_area_features
+import importlib.util
+from pathlib import Path
 
-SEPTA = "https://services2.arcgis.com/9U43PSoL47wawX5S/arcgis/rest/services"
+from pixelmedia.projection import REPO_ROOT, load_config
 
-cfg = load_config()
-fetch_area_features(
-    cfg, "SEPTA_-_Highspeed_Lines", 0, "rail_el",
-    "SEPTA Highspeed Lines, route L (Market-Frankford Line)",
-    base_url=SEPTA, where="Route='L'", order_by="FID",
-)
-fetch_area_features(
-    cfg, "Rail", 0, "rail",
-    "City of Philadelphia Railroad Lines, fcode 1700 (surface track)",
-    where="fcode=1700",
-)
+_spec = importlib.util.spec_from_file_location("fetch_streets", REPO_ROOT / "scripts" / "04h_fetch_streets.py")
+streets = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(streets)
+
+# Track that carries trains or trolleys on the surface or a bridge. Left
+# out: subway, monorail, funicular, and track that is disused or abandoned.
+RAILWAYS = ("rail", "light_rail", "tram")
+
+
+def rail_properties(tags: dict):
+    """`railway` and `name` of a track; None for any other way."""
+    if tags.get("railway") not in RAILWAYS:
+        return None
+    return {"railway": tags["railway"], "name": tags.get("name")}
+
+
+def main() -> None:
+    cfg = load_config()
+    streets.fetch_lines(cfg, "rail", "railway", RAILWAYS, "railway and trolley tracks", rail_properties,
+                        "railway", Path(__file__).name)
+
+
+if __name__ == "__main__":
+    main()

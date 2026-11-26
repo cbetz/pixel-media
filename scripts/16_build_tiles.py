@@ -1,322 +1,162 @@
-"""Cut a finished map into a Deep Zoom (DZI) tile pyramid for the viewer.
+"""Cut a map into a Deep Zoom (DZI) tile pyramid for the viewer.
 
-Input:  output/<area>/postprocessed/<prompt>/<stage>/mosaic.png
-Output: output/<area>/tiles/<version>/map.dzi + map_files/<level>/<col>_<row>.webp
-        output/<area>/tiles/<version>/map.json  (size, lon/lat fit, credits)
+Output: output/<name>/tiles/<version>/map.dzi + map_files/<level>/<col>_<row>.webp
+        output/<name>/tiles/<version>/map.json  (size, lon/lat fit, boundary, credits)
 
 - 512 px tiles, lossless WebP: pixel art bleeds color under lossy codecs.
-- Lattice cells outside the area (clipped corners) are filled with a soft
+- Lattice cells no area has (clipped corners) are filled with a soft
   background color instead of black.
 - Each version gets its own folder and is never overwritten (tiny.london's
   lesson: CDNs keep serving stale tiles that were overwritten in place).
 
-Usage: PP_AREA=downtown uv run python scripts/16_build_tiles.py --prompt qwen_joint_light8 --version v1
-Then:  uv run python -m http.server 8000   # from the repo root
-       open http://localhost:8000/viewer/?area=downtown&v=v1
+A first look at the 3D render, before any drawing exists (Media today):
+
+  .venv/bin/python scripts/16_build_tiles.py --stage render --force
+  .venv/bin/python -m http.server 8000 --bind 127.0.0.1    # from the repo root, loopback only
+  open http://127.0.0.1:8000/viewer/?area=media&v=r1
+
+(That is --areas media_borough --name media --version r1. --force so the command
+can be run again after every new render; see below.)
+
+--stage says where the frames come from (pixelmedia.tiles):
+  render      output/<area>/renders/<frame>.png: the untouched 3D render. map.json
+              says so ("preview": true, the label and the credits line).
+  synthetic   stand-in frames drawn here (a grid, frame names, a north arrow and
+              landmarks on the map's real frame lattice): a test pattern for the
+              viewer, cut into version v0-synthetic.
+A preview is never cut into v1, v2, ...: those names are for finished maps.
+  <other>     output/<area>/postprocessed/<prompt>/<other>/<frame>.png, the finished
+              drawing (default: water, the repainted frames; needs --prompt, the
+              run's name).
+--force replaces an existing version; that is for local previews, never for a
+version that was published (a frozen version is refused). The new pyramid is
+built beside the old one and swapped in when complete, so a viewer that is
+open never sees half a version, and a build that fails changes nothing. A
+browser may still hold the replaced tiles in its cache: reload without the
+cache, or have the page add map.json's "build_id" to the tile address
+(pixelmedia.tiles).
+
+The build stops, and writes nothing, when a frame is missing, is not a frame_px
+square, cannot be decoded (still being written) or changes while the pyramid
+is cut (a render still running).
+
+The map is always built as a union, also for one area: map pixel (0, 0) is the
+corner of the union's frame lattice, and map.json has `areas`,
+`lattice_origin_px`, the lon/lat -> pixel fit and the boundary in map pixels.
+--areas defaults to PM_AREA (default media_borough) and --name to "media" for
+that area.
 
 One map from several areas drawn as regions (they must share a projection
-origin and camera; pixelphilly.regions):
-  uv run python scripts/16_build_tiles.py --areas south_lidar,north_lidar --name philly --version v1 \
-      [--with-photo] [--dry-run]
-  -> output/philly/tiles/v1/, viewer at ?area=philly&v=v1
-The union sits on the global frame lattice; where two areas have a frame at
-the same cell the FIRST listed wins (South first, so the known band keeps
-South's drawn pixels), except cells a later region run re-repainted in
-its water_band/ folder (pixelphilly.regions.cell_sources: an override
-applies to cells owned by the area its report names; between two
-overrides of one cell the later area listed wins). Frames are read one PNG per cell
-(output/<area>/postprocessed/<prompt>/<stage>/<frame>.png; photo layer:
-output/<area>/renders/<frame>.png) and joined by pyvips without loading the
-~43k x 42k px union into memory. --dry-run reports the union and the fit
-without reading any frame.
+origin and camera; pixelmedia.regions):
+  .venv/bin/python scripts/16_build_tiles.py --areas media_borough,<next area> --name media \
+      --prompt <run> --version v2 [--with-photo] [--dry-run]
+Where two areas have a frame at the same cell the FIRST listed wins, except
+cells a later region run re-repainted in its water_band/ folder
+(pixelmedia.regions.cell_sources). Frames are read one PNG per cell and joined
+by pyvips without loading the whole map into memory. --dry-run reports the
+union, the fit, the credits and what is missing, and writes nothing.
+
+Credits in map.json come from data/raw/MANIFEST.json: the distinct `credit`
+values of the manifest entries that belong to the map's areas, plus one fixed
+line for the project this code comes from. --credit-only / --credit-skip
+narrow the entries with shell patterns (e.g. --credit-skip '*_wetlands*').
+
+A drawn map says how it was drawn: map.json "drawing" is copied from the
+records the drawing run left in output/<area>/joint/<run>/ (result.json,
+call.json: steps, speed-up add-on, style file or none, seed, prompt), and the
+about page prints it. Where a run left no record the page says that the method
+was not recorded. The records written so far do not name the image model:
+--model "<its name>" adds it (a record that names another one is not
+contradicted: the cut is refused). --note "test drawing, plain model, no style
+file" is a remark the pages show beside their title and the label carries in
+brackets.
+
+--root builds somewhere else (frames from <root>/output/<area>/..., tiles to
+<root>/output/<name>/tiles/<version>/): tests and trials use it so nothing
+lands in the repository's output/.
 """
 
 import argparse
 import json
-import time
-from datetime import date
+import os
+from pathlib import Path
 
-import pyvips
-
-# Shared with 10_repaint_water.py, which clears pixels without source imagery to it
-from pixelphilly.nodata import BACKGROUND
-from pixelphilly.projection import REPO_ROOT, area_dir, area_setup, load_config
-from pixelphilly.regions import cell_sources
-from pixelphilly.viewer_geo import fit_lonlat_to_px
-
-
-def cell_mask(frames, size, width, height):
-    """255 where a kept frame is, 0 in clipped lattice corners (1 px per
-    frame, scaled up with nearest-neighbor)."""
-    cols = max(f.col for f in frames) + 1
-    rows = max(f.row for f in frames) + 1
-    cells = bytearray(cols * rows)
-    for f in frames:
-        cells[f.row * cols + f.col] = 255
-    mask = pyvips.Image.new_from_memory(bytes(cells), cols, rows, 1, "uchar").resize(size, kernel="nearest")
-    return mask.crop(0, 0, width, height)
+from pixelmedia import tiles
+from pixelmedia.projection import DEFAULT_AREA, REPO_ROOT
+# Other scripts and tests load this file as a module for these three
+# (36_build_occlusion.py joins the mask frames with union_layer)
+from pixelmedia.regions import cell_sources  # noqa: F401
+from pixelmedia.tiles import union_layer, union_mask  # noqa: F401
 
 
-def nodata_layer_mask(cfg, frames, size, width, height):
-    """255 where source imagery exists, 0 where the city has none (no
-    dilation: in the photo layer this marks missing data, it doesn't hide
-    invented content)."""
-    import numpy as np
-    from PIL import Image, ImageDraw
-
-    from pixelphilly.nodata import nodata_geometry
-    from pixelphilly.projection import area_setup as _setup
-
-    frame, cam, _ = _setup(cfg)
-    x_origin = min(f.x0 - f.col * size for f in frames)
-    y_origin = min(f.y0 - f.row * size for f in frames)
-    geom = nodata_geometry(cfg, frame, cam, x_origin, y_origin)
-    img = Image.new("L", (width, height), 255)
-    if not geom.is_empty:
-        d = ImageDraw.Draw(img)
-        for poly in [geom] if geom.geom_type == "Polygon" else list(getattr(geom, "geoms", [])):
-            if poly.geom_type == "Polygon" and not poly.is_empty:
-                d.polygon(list(poly.exterior.coords), fill=0)
-                for hole in poly.interiors:
-                    d.polygon(list(hole.coords), fill=255)
-    arr = np.asarray(img)
-    return pyvips.Image.new_from_memory(arr.tobytes(), width, height, 1, "uchar")
-
-
-def build_layer(img, mask, out, stem, suffix):
-    bg = img.new_from_image(list(BACKGROUND)).cast("uchar")
-    t0 = time.time()
-    mask.ifthenelse(img, bg).dzsave(str(out / stem), tile_size=512, overlap=0, layout="dz", suffix=suffix)
-    files = list((out / f"{stem}_files").rglob("*.webp"))
-    print(f"{stem}: {len(files)} tiles, {sum(f.stat().st_size for f in files) / 1e6:.0f} MB, "
-          f"{(time.time() - t0) / 60:.1f} min")
-
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--prompt", default="qwen_joint_light8")
-    ap.add_argument("--stage", default="water")
-    ap.add_argument("--version", default="v1")
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--areas", help="comma-separated areas, merged into one map (first wins); "
+                                    "default: PM_AREA, else " + DEFAULT_AREA)
+    ap.add_argument("--name", help=f"the map's name (output/<name>/tiles/<version>/); default "
+                                   f"{tiles.DEFAULT_MAP!r} for {DEFAULT_AREA}")
+    ap.add_argument("--version", help="the version's folder name (default: r1 for --stage render, v0-synthetic "
+                                      "for --stage synthetic, else v1; v1, v2, ... are for finished maps only)")
+    ap.add_argument("--stage", default="water",
+                    help="render (preview of the 3D render), synthetic (test pattern) or a folder of "
+                         "postprocessed/<prompt>/ (default: water)")
+    ap.add_argument("--prompt", default="", help="the drawing run's name (folder under postprocessed/); "
+                                                 "needed for drawn stages")
+    ap.add_argument("--label", help="the viewer title (default: the areas' labels)")
+    ap.add_argument("--note", help="a remark on this cut, at most 80 characters, that the pages show beside their "
+                                   "title (e.g. 'test drawing, plain model, no style file')")
+    ap.add_argument("--model", help="drawn stages: the image model's name, where the run's own record does not name it")
     ap.add_argument("--with-photo", action="store_true",
-                    help="also cut the render (2024 aerials on 3D buildings) as a second, aligned layer")
-    ap.add_argument("--areas", help="comma-separated areas drawn as regions, merged into one map (first wins)")
-    ap.add_argument("--name", help="--areas: the merged map's name (output/<name>/tiles/<version>/)")
-    ap.add_argument("--label", help="--areas: the viewer title (default: the areas' labels)")
-    ap.add_argument("--dry-run", action="store_true", help="--areas: report the union and fit, write nothing")
-    args = ap.parse_args()
-    if args.areas:
-        if not args.name:
-            ap.error("--areas needs --name")
-        build_union(args)
-        return
+                    help="also cut the render as a second, aligned layer (photo.dzi)")
+    ap.add_argument("--quality", type=int, help="lossy WebP at this quality (1-100) instead of lossless")
+    ap.add_argument("--overlap", type=int, default=0,
+                    help="pixels each tile repeats of its neighbours (default 0, as the tools that read tiles "
+                         "expect; 1 lets OpenSeadragon's canvas drawer, used on iPhones and iPads, draw tiles "
+                         "at their true size)")
+    ap.add_argument("--dry-run", action="store_true", help="report the union, fit and credits; write nothing")
+    ap.add_argument("--force", action="store_true",
+                    help="replace this version if it exists (local previews only; never a published version)")
+    ap.add_argument("--credit-only", action="append", metavar="PATTERN",
+                    help="credit only manifest entries matching this shell pattern (repeatable)")
+    ap.add_argument("--credit-skip", action="append", metavar="PATTERN",
+                    help="leave out manifest entries matching this shell pattern (repeatable)")
+    ap.add_argument("--root", type=Path, default=REPO_ROOT,
+                    help="the folder that holds output/ (frames in, tiles out); default: the repository")
+    ap.add_argument("--config-dir", type=Path, default=REPO_ROOT / "config", help="where <area>.json configs are")
+    ap.add_argument("--manifest", type=Path, default=REPO_ROOT / "data" / "raw" / "MANIFEST.json",
+                    help="the raw-data manifest the credits are read from")
+    args = ap.parse_args(argv)
 
-    cfg = load_config()
-    _, _, frames = area_setup(cfg)
-    size = cfg["camera"]["frame_px"]
-    src = area_dir(cfg, "postprocessed", args.prompt, args.stage, "mosaic.png")
-    out = area_dir(cfg, "tiles", args.version)
-    if (out / "map.dzi").exists():
-        raise SystemExit(f"{out} already exists; versions are immutable, pick a new --version")
-    out.mkdir(parents=True, exist_ok=True)
+    names = [a.strip() for a in (args.areas or os.environ.get("PM_AREA") or DEFAULT_AREA).split(",") if a.strip()]
+    name = args.name or (tiles.DEFAULT_MAP if names == [DEFAULT_AREA] else None)
+    if not name:
+        ap.error("--name is needed (the map's name) for areas other than " + DEFAULT_AREA)
+    if args.stage not in tiles.PREVIEW_STAGES and not args.prompt:
+        ap.error(f"--stage {args.stage} is a drawn stage and needs --prompt (the run's name); for a first look "
+                 "at the 3D render use --stage render")
+    if args.stage == tiles.RENDER_STAGE and args.with_photo:
+        ap.error("--stage render already shows the render; --with-photo adds nothing")
+    if args.stage in tiles.PREVIEW_STAGES and args.model:
+        ap.error(f"--model names the image model of a drawing; --stage {args.stage} is not drawn by one")
+    if args.quality is not None and not 1 <= args.quality <= 100:
+        ap.error("--quality is 1 to 100")
+    if not 0 <= args.overlap <= 8:
+        ap.error("--overlap is 0 to 8")
+    missing = [n for n in names if not (args.config_dir / f"{n}.json").exists()]
+    if missing:
+        ap.error(f"no config for {missing} in {args.config_dir}")
+    cfgs = [json.loads((args.config_dir / f"{n}.json").read_text()) for n in names]
+    known = sorted(p.stem for p in args.config_dir.glob("*.json"))
+    if not args.manifest.exists():
+        raise SystemExit(f"{args.manifest} is missing: the map's data credits are read from it")
+    manifest = json.loads(args.manifest.read_text())
 
-    img = pyvips.Image.new_from_file(str(src), access="sequential")
-    cells = cell_mask(frames, size, img.width, img.height)
-    # Pixel art: lossless, so colors don't bleed
-    build_layer(img, cells, out, "map", ".webp[lossless]")
+    version = args.version or tiles.DEFAULT_VERSION.get(args.stage, tiles.DEFAULT_VERSION[None])
+    tiles.build_map(cfgs, name, version, stage=args.stage, prompt=args.prompt, root=args.root,
+                    label=args.label, manifest=manifest, known_areas=known, credit_only=args.credit_only,
+                    credit_skip=args.credit_skip, with_photo=args.with_photo, quality=args.quality,
+                    overlap=args.overlap, dry_run=args.dry_run, force=args.force, note=args.note, model=args.model)
 
-    layers = {"illustration": "map.dzi"}
-    if args.with_photo:
-        photo = pyvips.Image.new_from_file(str(area_dir(cfg, "renders", "mosaic.png")))
-        mask = (cells & nodata_layer_mask(cfg, frames, size, photo.width, photo.height))
-        # Photos tolerate lossy compression; ~4x smaller than lossless
-        build_layer(photo, mask, out, "photo", ".webp[Q=82]")
-        layers["photo"] = "photo.dzi"
-
-    fit = fit_lonlat_to_px(cfg)
-    meta = {
-        "area": cfg["name"],
-        "label": cfg["label"],
-        "version": args.version,
-        "dzi": "map.dzi",
-        "layers": layers,
-        "width": img.width,
-        "height": img.height,
-        "background": "#%02x%02x%02x" % BACKGROUND,
-        "fit": fit,
-        "source": f"{args.prompt}/{args.stage}",
-        "built": date.today().isoformat(),
-        "credits": ("AI-generated illustration (Qwen-Image-Edit-2511 with a style LoRA trained on Gemini "
-                    "3 Pro Image outputs; internal prototype). Data: City of Philadelphia building footprints, "
-                    "2024 aerial imagery and PPR tree inventory; USGS NHD water.")
-        + (" " + OSM_CREDIT if (REPO_ROOT / "data" / "raw" / f"{cfg['name']}_osm.json").exists() else ""),
-        "photo_credits": ("Photo layer: City of Philadelphia 2024 3-inch aerial imagery draped over L&I building "
-                          "footprints extruded to LiDAR heights, rendered with the same camera as the "
-                          "illustration. Building walls are untextured; tree shapes are stylized."),
-    }
-    (out / "map.json").write_text(json.dumps(meta, indent=2) + "\n")
-    print(f"-> {out}")
-
-
-
-CREDITS = ("AI-generated illustration (Qwen-Image-Edit-2511 with a style LoRA trained on Gemini "
-           "3 Pro Image outputs; internal prototype). Data: City of Philadelphia building footprints, "
-           "2024 aerial imagery and PPR tree inventory; USGS NHD water.")
-PHOTO_CREDITS = ("Photo layer: City of Philadelphia 2024 3-inch aerial imagery draped over L&I building "
-                 "footprints extruded to LiDAR heights, rendered with the same camera as the "
-                 "illustration. Building walls are untextured; tree shapes are stylized.")
-RAIL_CREDIT = "Rail: SEPTA; City of Philadelphia."
-# ODbL attribution, for areas whose façade colours use OpenStreetMap (04g_fetch_osm.py)
-OSM_CREDIT = "Façade colours in part © OpenStreetMap contributors (ODbL)."
-
-
-def union_layer(u, size, path_of):
-    """The union as one lazy pyvips image: one PNG per cell (path_of(area,
-    frame)), black where no area has a frame (masked to the background
-    later). Sequential access: dzsave walks top to bottom, so each PNG is
-    decoded once."""
-    blank = pyvips.Image.black(size, size, bands=3)
-    tiles = []
-    for r in range(u["rows"]):
-        for c in range(u["cols"]):
-            cell = u["cells"].get((c, r))
-            if cell is None:
-                tiles.append(blank)
-                continue
-            im = pyvips.Image.new_from_file(str(path_of(*cell)), access="sequential")
-            tiles.append(im.flatten() if im.hasalpha() else im)
-    return pyvips.Image.arrayjoin(tiles, across=u["cols"])
-
-
-def union_mask(u, size, nodata=None):
-    """255 on cells some area provides, 0 elsewhere; with nodata (shapely
-    geometry in union pixels), also 0 where the source imagery is missing.
-    Built cell by cell, so only cells that touch missing imagery are
-    rasterized (the union is too big for one in-memory mask)."""
-    import numpy as np
-    from PIL import Image, ImageDraw
-    from shapely.geometry import box
-
-    off = pyvips.Image.black(size, size)
-    on = (off + 255).cast("uchar")
-    off = off.cast("uchar")
-    tiles = []
-    for r in range(u["rows"]):
-        for c in range(u["cols"]):
-            if (c, r) not in u["cells"]:
-                tiles.append(off)
-                continue
-            cell = box(c * size, r * size, (c + 1) * size, (r + 1) * size)
-            if nodata is None or nodata.is_empty or not nodata.intersects(cell):
-                tiles.append(on)
-                continue
-            img = Image.new("L", (size, size), 255)
-            d = ImageDraw.Draw(img)
-            part = nodata.intersection(cell)
-            for poly in [part] if part.geom_type == "Polygon" else list(getattr(part, "geoms", [])):
-                if poly.geom_type == "Polygon" and not poly.is_empty:
-                    d.polygon([(x - c * size, y - r * size) for x, y in poly.exterior.coords], fill=0)
-                    for hole in poly.interiors:
-                        d.polygon([(x - c * size, y - r * size) for x, y in hole.coords], fill=255)
-            arr = np.asarray(img)
-            tiles.append(pyvips.Image.new_from_memory(arr.tobytes(), size, size, 1, "uchar"))
-    return pyvips.Image.arrayjoin(tiles, across=u["cols"])
-
-
-def build_union(args):
-    """One map from several areas drawn as regions (see the module docstring)."""
-    from shapely.geometry import box
-    from shapely.ops import unary_union
-
-    from pixelphilly.nodata import nodata_geometry
-    from pixelphilly.regions import check_same_space, union_lattice
-    from pixelphilly.viewer_geo import fit_lonlat_to_px_union
-
-    names = [a.strip() for a in args.areas.split(",") if a.strip()]
-    cfgs = [load_config(n) for n in names]
-    try:
-        check_same_space(cfgs)
-    except ValueError as e:
-        raise SystemExit(str(e))
-    setups = {c["name"]: area_setup(c) for c in cfgs}
-    u = union_lattice([(c["name"], setups[c["name"]][2]) for c in cfgs])
-    size = cfgs[0]["camera"]["frame_px"]
-    width, height = u["cols"] * size, u["rows"] * size
-    fit = fit_lonlat_to_px_union(cfgs, u["x0"], u["y0"])
-
-    sources, overrides = cell_sources(u, names, args.prompt, args.stage, REPO_ROOT)
-    # A cell's PNG older than its owner's drawing (a redraw merged, its
-    # repaint or a later area's water_band re-repaint not rerun) would put a
-    # superseded drawing in the map (Nov. 4: 15 stale band overrides)
-    from pixelphilly.regions import stale_known
-
-    stale = stale_known({c: (a, f.name, sources[c]) for c, (a, f) in u["cells"].items()}, args.prompt, REPO_ROOT)
-    if stale:
-        raise SystemExit(f"{len(stale)} cells are older than their drawings, e.g. "
-                         f"{[(u['cells'][c][0], u['cells'][c][1].name, str(sources[c])) for c in stale[:3]]}; "
-                         "repaint those areas (and the later areas whose water_band/ covers them) first")
-    by_frame = {(a, f.name): sources[cell] for cell, (a, f) in u["cells"].items()}
-
-    def illustration(area, f):
-        return by_frame[(area, f.name)]
-
-    def photo(area, f):
-        return REPO_ROOT / "output" / area / "renders" / f"{f.name}.png"
-
-    missing = {n: sum(not illustration(a, f).exists() for a, f in u["cells"].values() if a == n) for n in names}
-    missing_photo = {n: sum(not photo(a, f).exists() for a, f in u["cells"].values() if a == n) for n in names}
-    rail = [n for n in names if list((REPO_ROOT / "data" / "raw").glob(f"{n}_rail*.geojson"))]
-    per_area = ", ".join(f"{n} {u['counts'][n]}" for n in names)
-    print(f"union: {u['cols']} x {u['rows']} cells = {width:,} x {height:,} px; {len(u['cells'])} cells "
-          f"({per_area}); "
-          f"lattice corner ({u['x0']}, {u['y0']}) px; fit max error {fit['max_error_px']:.2e} px")
-    print(f"illustration frames missing ({args.prompt}/{args.stage}): {missing}; photo frames missing: {missing_photo}"
-          f"; rail credit from: {rail or 'none'}; band overrides (water_band/): {overrides or 'none'}")
-    if args.dry_run:
-        return
-    if any(missing.values()) or (args.with_photo and any(missing_photo.values())):
-        raise SystemExit("frames are missing; nothing written")
-
-    out = REPO_ROOT / "output" / args.name / "tiles" / args.version
-    if (out / "map.dzi").exists():
-        raise SystemExit(f"{out} already exists; versions are immutable, pick a new --version")
-    out.mkdir(parents=True, exist_ok=True)
-    cells = union_mask(u, size)
-    build_layer(union_layer(u, size, illustration), cells, out, "map", ".webp[lossless]")
-    layers = {"illustration": "map.dzi"}
-    if args.with_photo:
-        # Each area's missing imagery, in union pixels, kept only on the cells it provides
-        parts = []
-        for cfg in cfgs:
-            frame, cam, _ = setups[cfg["name"]]
-            geom = nodata_geometry(cfg, frame, cam, u["x0"], u["y0"])
-            own = unary_union([box(c * size, r * size, (c + 1) * size, (r + 1) * size)
-                               for (c, r), (a, _) in u["cells"].items() if a == cfg["name"]])
-            if not geom.is_empty:
-                parts.append(geom.intersection(own))
-        nodata = unary_union(parts) if parts else None
-        build_layer(union_layer(u, size, photo), union_mask(u, size, nodata), out, "photo", ".webp[Q=82]")
-        layers["photo"] = "photo.dzi"
-    meta = {
-        "area": args.name,
-        "label": args.label or " + ".join(c["label"] for c in cfgs),
-        "areas": [{"area": c["name"], "label": c["label"], "cells": u["counts"][c["name"]]} for c in cfgs],
-        "version": args.version,
-        "dzi": "map.dzi",
-        "layers": layers,
-        "width": width,
-        "height": height,
-        "background": "#%02x%02x%02x" % BACKGROUND,
-        "fit": fit,
-        "lattice_origin_px": [u["x0"], u["y0"]],
-        "source": f"{args.prompt}/{args.stage}",
-        "band_overrides": overrides,
-        "built": date.today().isoformat(),
-        "credits": CREDITS + (" " + RAIL_CREDIT if rail else "")
-        + (" " + OSM_CREDIT if any((REPO_ROOT / "data" / "raw" / f"{n}_osm.json").exists() for n in names) else ""),
-        "photo_credits": PHOTO_CREDITS,
-    }
-    (out / "map.json").write_text(json.dumps(meta, indent=2) + "\n")
-    print(f"-> {out}")
 
 if __name__ == "__main__":
     main()

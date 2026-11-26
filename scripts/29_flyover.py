@@ -53,7 +53,7 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from pixelphilly.projection import REPO_ROOT, IsoCamera, LocalFrame
+from pixelmedia.projection import REPO_ROOT, IsoCamera, LocalFrame
 
 TS = 512  # DZI tile size (map.dzi TileSize, Overlap 0)
 
@@ -317,7 +317,7 @@ def main():
     cfg = json.loads((REPO_ROOT / "config" / "flyover" / f"{args.name}.json").read_text())
     if args.size:
         cfg["size"] = list(args.size)
-    pyr = Pyramid(REPO_ROOT / "output" / "philly" / "tiles" / cfg["version"])
+    pyr = Pyramid(REPO_ROOT / "output" / "media" / "tiles" / cfg["version"])
     out_w, out_h = cfg["size"]
     frames = list(camera_path(cfg, pyr))
     if args.seconds:

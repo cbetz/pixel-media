@@ -1,215 +1,384 @@
-// Pixel Philly prototype viewer.
+// Pixel Media viewer: the map page. A port of the Pixel Philly viewer
+// (Stephen Stirling, MIT licence).
 //
-// Loads output/<area>/tiles/<version>/map.json (written by
-// scripts/16_build_tiles.py) and its Deep Zoom pyramid into OpenSeadragon.
-// Pixel art is drawn crisp (no smoothing) at 1:1 and closer, and smooth
-// when zoomed out, as tiny.london does. The view is kept in the URL hash so
-// links can be shared. Address search uses the City of Philadelphia's AIS
-// API and the lon/lat -> pixel fit in map.json (see projection.js).
+// Finds the map to show (mapfile.js: output/<area>/tiles/<version>/map.json,
+// written by scripts/16_build_tiles.py) and loads its Deep Zoom pyramid into
+// OpenSeadragon. Pixel art is drawn crisp (no smoothing) at 1:1 and closer,
+// and smooth when zoomed out, as tiny.london does. The view is kept in the URL
+// hash so links can be shared. Address search (geocode.js) drops a pin through
+// the lon/lat -> pixel fit in map.json (projection.js).
 //
-// The photo layer (the renders the illustration was drawn from) is built by
-// 16_build_tiles.py --with-photo but no longer shown: Stephen dropped the
-// "Show photo" toggle and the AI badge from the bar on Nov. 5 (the AI note is
-// in the credits footer and on about.html). Only the illustration is loaded.
+// What the page requests: its own files and the map's files, all by relative
+// path on the page's own origin, and nothing else, until a search is
+// submitted. A search sends the typed text to one geocoder (geocode.js).
+// There are no analytics, cookies or storage. The live layers (vehicles and
+// weather, at the end of this file) read files from the same origin too:
+// whatever asks SEPTA or the weather service is a script on the server's
+// side (scripts/38_live_feed.py), never this page.
 //
-// With no #x/y/z link, the map opens close in on Center City (START_VIEW), so
-// the screen is filled with map detail rather than the edges of the data; the
-// home button still shows the whole city.
+// With no #x/y/z link, the map opens on State Street (START_VIEW), so the
+// screen is filled with map detail rather than the edges of the data; the home
+// button shows the whole map.
 
-import { inBounds, lonLatToPx } from "./projection.js";
-import { createTransitLayer } from "./transit.js";
-import { createWeatherLayer } from "./weather.js";
+import { buildStamp, DEFAULT_AREA, fitOk, loadMap, mapNote, mapQuery, ORIGIN_CREDIT } from "./mapfile.js";
+import { boundaryRings, inBounds, lonLatToPx, pointInRings } from "./projection.js";
+import { geocode, GEOCODER, PROVIDERS } from "./geocode.js";
 import { addInertia } from "./inertia.js";
 
-const params = new URLSearchParams(location.search);
-// Default: the accepted map (output/philly/FROZEN_v18.json, accepted Nov. 9,
-// 2026: v17 plus the 3D-modeled Ben Franklin and Walt Whitman bridges).
-// Older versions stay reachable with ?v=... (and ?area=...) where their tiles
-// are served: locally, every version. The hosted site serves v18 only (v17
-// was taken off the bucket Nov. 19, 2026, to stay in R2's free 10 GB).
-const DEFAULT_VERSION = "v18";
-let area = params.get("area") || "philly";
-let version = params.get("v") || DEFAULT_VERSION;
+// The live layers: SEPTA's vehicles (transit.js) and the weather (weather.js).
+// Each is a module of its own with its style rules (live.css), fetched only
+// where the layer is on; a page without them asks for none of it.
+//
+// Vehicles need files built for the cut being shown: its building masks
+// (output/media/overlays/<version>/, scripts/36_build_occlusion.py) beside the
+// route shapes and sprites (output/media/transit/, scripts 35 and 37). The page
+// cannot find out by asking whether a cut has them: a request for a file that
+// is not there is a failed request, and a cut without the files must show the
+// map as before, with nothing failed and nothing said. So the cuts that have
+// them are named here, by the version their map.json gives. trees: whether a
+// tree mask was built for the cut too (overlays/<version>/trees/, none yet).
+// A Map, not an object: a map.json is a file, and a version called
+// "constructor" must find nothing.
+const TRANSIT_CUTS = new Map([["t2-inside", { trees: false }], ["t3-style", { trees: false }]]);
+// The weather is the same over every cut of this map, and has no file per
+// cut: it is on for all of them, and reads one file that is there while the
+// feed runs (a missing one draws nothing: weather.js).
+// Both layers are this town's: another area's map shows neither. Neither is in
+// the offline copy. ?live=off and ?weather=off switch one off.
+const TRANSIT_CREDIT = "Live vehicles: positions and routes from SEPTA.";
+const WEATHER_CREDIT = "Weather: National Weather Service, as reported at Philadelphia International Airport.";
+// Below this width the temperature badge has no room top right, clear of the
+// bar (760 px wide, plus the badge's own 133 px with a three-digit reading),
+// and goes into the bar's title row
+const BADGE_IN_BAR = "(max-width: 920px)";
+
+// State Street at Olive Street, the middle of the borough's main street, one
+// block from the county courthouse (-75.3917, 39.9197). 2 map px per screen
+// px: about 800 m of the borough across a laptop screen. dy lifts the view
+// (map px); 0 here, the buildings are low.
+const START_VIEW = { lon: -75.39104, lat: 39.91815, dy: 0, z: 0.5 };
+
 // The offline copy (scripts/27_offline_copy.py) sets <html data-offline="1">:
-// no request ever leaves the machine, so address search (City AIS API) is off
+// no request may leave the machine, so address search is off there
 const offline = document.documentElement.dataset.offline === "1";
-let base = `../output/${area}/tiles/${version}/`;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const status = document.getElementById("status");
+const form = document.getElementById("search");
+const input = document.getElementById("q");
 
-// A version that isn't served here falls back to the current map, with a note,
-// instead of a blank page (an old ?v=v17 link on the hosted site)
-let mapRes = await fetch(base + "map.json");
-let versionNote = "";
-if (!mapRes.ok && (version !== DEFAULT_VERSION || area !== "philly")) {
-  versionNote = `That map version (${area} ${version}) isn't available here, so this is the current map.`;
-  area = "philly";
-  version = DEFAULT_VERSION;
-  base = `../output/${area}/tiles/${version}/`;
-  mapRes = await fetch(base + "map.json");
-}
-const meta = await mapRes.json();
-if (versionNote) status.textContent = versionNote;
-// The live transit layer (transit.js) runs on v18 only: its building masks
-// are v18's. Off in the offline copy (it needs the network) and with ?live=off.
-const liveParam = params.get("live");
-const transitOn = area === "philly" && version === "v18" && !offline && liveParam !== "off";
-// map.json's credits are frozen with the map, so the transit credit is added here
-const TRANSIT_CREDIT = " Live transit: vehicle positions and schedules from SEPTA; tunnels © OpenStreetMap contributors.";
-// Live weather: the same places as transit (it needs the network). ?weather=off
-// turns it off; ?weather=snow|rain|mix|storm (optionally ?intensity=light|heavy) shows it
-// without data, for testing and demos.
-const weatherParam = params.get("weather");
-const weatherOn = area === "philly" && !offline && weatherParam !== "off";
-const WEATHER_CREDIT = " Weather: National Weather Service.";
-document.getElementById("credits").textContent = meta.credits + (transitOn ? TRANSIT_CREDIT : "") + (weatherOn ? WEATHER_CREDIT : "");
-document.title = `Pixel Philly: ${meta.label}`;
-
-// City Hall, at 4 map px per screen px: about 2 km of Center City across a
-// laptop screen. y is nudged up so the tower, not its hidden base, is centered.
-const START_VIEW = { lon: -75.16355, lat: 39.9524, dy: -300, z: 0.25 };
-
-const viewer = OpenSeadragon({
-  element: document.getElementById("map"),
-  tileSources: base + (meta.layers?.illustration || meta.dzi),
-  showNavigationControl: false, // our own accessible buttons below
-  imageLoaderLimit: 16,
-  maxZoomPixelRatio: 4, // up to 4 screen px per map px: pixel art stays readable
-  visibilityRatio: 0.5,
-  constrainDuringPan: true,
-  animationTime: reduceMotion ? 0 : 0.8,
-  springStiffness: reduceMotion ? 100 : 6.5,
-  imageSmoothingEnabled: false,
-  gestureSettingsMouse: { clickToZoom: false },
-  // Inertia is our own (inertia.js): OpenSeadragon's touch flick can glide
-  // backward after a pause, so it's off
-  gestureSettingsTouch: { flickEnabled: false },
+loadMap().then((found) => {
+  if (found) return show(found);
+  // Nothing built here yet: say so instead of showing an empty page. How to
+  // build one is said only where the page is being tried out on one's own
+  // machine; a visitor to a published site is not shown the project's paths.
+  status.textContent = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
+    ? "No map has been built here yet. scripts/16_build_tiles.py makes one (output/media/tiles/<version>/)."
+    : "No map has been published here yet.";
+  document.getElementById("credits").textContent = ORIGIN_CREDIT;
+  for (const el of document.querySelectorAll(".controls button, #search button, #q")) el.disabled = true;
 });
-// A quick drag keeps gliding after release, for mouse, pen and touch (inertia.js)
-addInertia(viewer, { reduceMotion });
-document.getElementById("map").style.background = meta.background;
 
-// Crisp pixels at 1:1 and closer; smooth when zoomed out so the shrunken
-// pixel art doesn't shimmer.
-// Image <-> viewport conversions go through the (only) image layer.
-const base0 = () => viewer.world.getItemAt(0);
+async function show(found) {
+  const { meta, base, dzi, missing } = found;
+  const fit = fitOk(meta.fit) ? meta.fit : null;
+  const rings = boundaryRings(meta);
+  // Which live layers this page shows (TRANSIT_CUTS above): decided here, from
+  // what is already known, so that the credits can name their sources
+  const params = new URLSearchParams(location.search);
+  const ours = found.area === DEFAULT_AREA && !offline;
+  const cut = ours && fit && params.get("live") !== "off" && typeof meta.version === "string"
+    ? TRANSIT_CUTS.get(meta.version) ?? null : null;
+  const weatherOn = ours && params.get("weather") !== "off";
 
-function updateSmoothing() {
-  if (!base0()) return;
-  const z = base0().viewportToImageZoom(viewer.viewport.getZoom(true));
-  viewer.drawer.setImageSmoothingEnabled(z < 1);
-}
-viewer.addHandler("animation", updateSmoothing);
-viewer.addHandler("animation-finish", updateSmoothing);
-
-// --- deep links: #x=<image px>&y=<image px>&z=<image zoom> ---------------
-function readHash() {
-  const h = new URLSearchParams(location.hash.slice(1));
-  const x = parseFloat(h.get("x")), y = parseFloat(h.get("y")), z = parseFloat(h.get("z"));
-  return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) ? { x, y, z } : null;
-}
-function goTo({ x, y, z }, immediately = false) {
-  const vp = viewer.viewport;
-  vp.zoomTo(base0().imageToViewportZoom(z), null, immediately);
-  vp.panTo(base0().imageToViewportCoordinates(x, y), immediately);
-}
-viewer.addHandler("open", () => {
-  const start = readHash();
-  if (start) goTo(start, true);
-  else if (inBounds(meta.fit, START_VIEW.lon, START_VIEW.lat)) {
-    const [x, y] = lonLatToPx(meta.fit, START_VIEW.lon, START_VIEW.lat);
-    goTo({ x, y: y + START_VIEW.dy, z: START_VIEW.z }, true);
+  // --- what this map is -------------------------------------------------------
+  // map.json says whether the map is the finished drawing or a preview, in its
+  // own words ("description"); the page repeats that, it doesn't decide it.
+  const kind = meta.stage === "synthetic" ? "Test pattern" : meta.stage === "render" ? "3D render preview"
+    : meta.preview === true ? "Preview" : null;
+  if (kind) {
+    const badge = document.getElementById("kind");
+    badge.textContent = kind;
+    if (typeof meta.description === "string") badge.title = meta.description;
+    badge.hidden = false;
   }
-  updateSmoothing();
-});
-viewer.addHandler("animation-finish", () => {
-  const vp = viewer.viewport;
-  if (!base0()) return;
-  const c = base0().viewportToImageCoordinates(vp.getCenter());
-  const z = base0().viewportToImageZoom(vp.getZoom());
-  history.replaceState(null, "", `#x=${Math.round(c.x)}&y=${Math.round(c.y)}&z=${z.toFixed(3)}`);
-});
-
-// --- live transit -----------------------------------------------------------
-// Always on, with no button in the bar: vehicles are something to come across
-// when zoomed in (Stephen, Nov. 14). The status line keeps SEPTA's update time.
-// ?live=off turns the layer off.
-// The hosted site reads live/vehicles.json from the bucket (worker/septa-live.js
-// writes it); a local server reads output/live/vehicles.json from
-// scripts/38_live_feed.py.
-if (transitOn) {
-  const local = liveParam === "local" || ["localhost", "127.0.0.1"].includes(location.hostname);
-  const transit = createTransitLayer(viewer, {
-    meta, root: "../", liveUrl: local ? "../output/live/vehicles.json" : "../live/vehicles.json",
-    status: document.getElementById("transit-status"), reduceMotion,
-  });
-  viewer.addHandler("open", () => transit.setOn(true));
-}
-
-// --- live weather -------------------------------------------------------------
-// Falling snow or rain when it's snowing or raining at the airport; nothing
-// otherwise (weather.js). Also the temperature badge: top-right corner, or in
-// the bar's title row on phones.
-// Same local/hosted file locations as transit.
-if (weatherOn) {
-  const local = liveParam === "local" || ["localhost", "127.0.0.1"].includes(location.hostname);
-  // ?weather=storm is rain with thunder and lightning
-  const forced = ["snow", "rain", "mix", "storm"].includes(weatherParam)
-    ? { kind: weatherParam === "storm" ? "rain" : weatherParam,
-        intensity: ["light", "heavy"].includes(params.get("intensity")) ? params.get("intensity") : "moderate",
-        thunder: weatherParam === "storm" }
-    : null;
-  // The badge sits top right on wide screens; on phones it moves into the
-  // bar's title row (viewer.css), so it doesn't add a box over the map
-  const temp = document.getElementById("temp");
-  const narrow = matchMedia("(max-width: 880px)");
-  const placeTemp = () => (narrow.matches ? document.querySelector(".bar .title").append(temp)
-                                          : document.getElementById("map").before(temp));
-  placeTemp();
-  narrow.addEventListener("change", placeTemp);
-  createWeatherLayer(viewer.container, {
-    url: local ? "../output/live/weather.json" : "../live/weather.json",
-    status: document.getElementById("weather-status"), reduceMotion, force: forced,
-    badge: document.getElementById("temp"),
-  });
-}
-
-// --- controls ---------------------------------------------------------------
-document.getElementById("zoom-in").onclick = () => viewer.viewport.zoomBy(1.6);
-document.getElementById("zoom-out").onclick = () => viewer.viewport.zoomBy(1 / 1.6);
-document.getElementById("home").onclick = () => viewer.viewport.goHome();
-
-// --- address search -----------------------------------------------------------
-let pin = null;
-document.getElementById("search").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const q = document.getElementById("q").value.trim();
-  if (!q) return;
-  if (offline) {
-    status.textContent = "Address search needs the internet (City of Philadelphia AIS); it is off in this offline copy.";
-    return;
+  // The remark this cut was given (map.json "note"), beside the title. A
+  // map.json is a file somebody wrote: its words go on the page as text,
+  // never as markup. Written here and not by a script in the page itself, so
+  // that the test that forbids markup-writing calls reads these lines.
+  const note = mapNote(meta);
+  if (note) {
+    const badge = document.getElementById("note");
+    badge.textContent = note;
+    badge.hidden = false;
   }
-  status.textContent = "Searching…";
-  try {
-    const r = await fetch(`https://api.phila.gov/ais/v1/search/${encodeURIComponent(q)}`);
-    const data = r.ok ? await r.json() : null;
-    const feat = data?.features?.[0];
-    if (!feat) { status.textContent = `No match for “${q}”.`; return; }
-    const [lon, lat] = feat.geometry.coordinates;
-    if (!inBounds(meta.fit, lon, lat)) {
-      status.textContent = `${feat.properties.street_address} is outside this map.`;
-      return;
-    }
-    const [x, y] = lonLatToPx(meta.fit, lon, lat);
-    goTo({ x, y, z: 1 });
+  document.getElementById("credits-summary").textContent = kind ? `${kind} · credits`
+    : meta.preview === false ? "AI-generated illustration · credits" : "Credits and sources";
+  // Data credits are written into map.json by the tile builder (from the
+  // download log, data/raw/MANIFEST.json). The line for the project this code
+  // comes from is on every map, whatever its map.json says.
+  // The live layers' sources are named after them: map.json's credits are
+  // written with the tiles and know nothing of what is shown over them.
+  const credits = typeof meta.credits === "string" ? meta.credits.trim() : "";
+  document.getElementById("credits").textContent = [
+    /pixel philly/i.test(credits) ? credits : `${credits || "This map's map.json lists no data credits."} ${ORIGIN_CREDIT}`,
+    ...(cut ? [TRANSIT_CREDIT] : []), ...(weatherOn ? [WEATHER_CREDIT] : [])].join(" ");
+  document.getElementById("about-link").href = `about.html${mapQuery(found)}`;
+  if (typeof meta.label === "string" && meta.label) document.title = `Pixel Media: ${meta.label}`;
+  // The note does not repeat what the address asked for: ?area= and ?v= are
+  // anybody's text, and a link must not be able to put words on this page
+  if (missing) status.textContent = `That map version isn't available here, so this is ${meta.label || "the current map"}.`;
+
+  // --- the map ------------------------------------------------------------------
+  const mapEl = document.getElementById("map");
+  if (/^#[0-9a-f]{6}$/i.test(meta.background ?? "")) mapEl.style.background = meta.background;
+
+  // OpenSeadragon passes the .dzi address's query on to every tile address
+  const stamp = buildStamp(meta);
+  const viewer = OpenSeadragon({
+    element: mapEl,
+    tileSources: base + dzi + (stamp ? `?b=${stamp}` : ""),
+    showNavigationControl: false, // our own accessible buttons below
+    imageLoaderLimit: 16,
+    // A tile whose request fails in passing (a busy local server, a weak
+    // connection) is asked for again. Left at OpenSeadragon's 0, a tile that
+    // fails once is given up for good, and that patch of the map stays
+    // blurred, drawn from the level below, until the page is reloaded.
+    tileRetryMax: 3,
+    tileRetryDelay: 1000,
+    maxZoomPixelRatio: 4, // up to 4 screen px per map px: pixel art stays readable
+    visibilityRatio: 0.5,
+    constrainDuringPan: true,
+    animationTime: reduceMotion ? 0 : 0.8,
+    springStiffness: reduceMotion ? 100 : 6.5,
+    imageSmoothingEnabled: false,
+    gestureSettingsMouse: { clickToZoom: false },
+    // Inertia is our own (inertia.js): OpenSeadragon's touch flick can glide
+    // backward after a pause, so it's off
+    gestureSettingsTouch: { flickEnabled: false },
+  });
+  // A quick drag keeps gliding after release, for mouse, pen and touch (inertia.js)
+  addInertia(viewer, { reduceMotion });
+  // The canvas takes the keyboard, so it says what it is and what the keys do
+  viewer.canvas.setAttribute("role", "application");
+  const named = typeof meta.label === "string" && meta.label ? meta.label : "Media Borough, Pennsylvania";
+  viewer.canvas.setAttribute("aria-label", `Map of ${named}. Arrow keys or dragging pan; plus and minus, or the buttons, zoom.`);
+  viewer.addHandler("open-failed", () => {
+    status.textContent = "The map's tiles could not be loaded.";
+  });
+  // The other half of tileRetryMax above. OpenSeadragon 6.1.1 loads a retried
+  // tile but goes on drawing the tiles it chose while that one was missing,
+  // until the view next moves (seen Nov. 24, 2026: every full-size tile made
+  // to fail once, then loaded, and the screen stayed blurred). So when a tile
+  // that had failed is ready after all, the tiles to draw are worked out again.
+  const failedOnce = new WeakSet();
+  viewer.addHandler("tile-load-failed", (e) => {
+    if (e.tile) failedOnce.add(e.tile);
+  });
+  viewer.addHandler("tile-loaded", (e) => {
+    if (!e.tile || !failedOnce.has(e.tile)) return;
+    failedOnce.delete(e.tile);
+    Promise.resolve(e.promise).then(() => {
+      viewer.world.update(true);
+      viewer.forceRedraw();
+    });
+  });
+
+  // Crisp pixels at 1:1 and closer; smooth when zoomed out so the shrunken
+  // pixel art doesn't shimmer.
+  // Image <-> viewport conversions go through the (only) image layer.
+  const base0 = () => viewer.world.getItemAt(0);
+
+  function updateSmoothing() {
+    if (!base0()) return;
+    const z = base0().viewportToImageZoom(viewer.viewport.getZoom(true));
+    viewer.drawer.setImageSmoothingEnabled(z < 1);
+  }
+  viewer.addHandler("animation", updateSmoothing);
+  viewer.addHandler("animation-finish", updateSmoothing);
+
+  // --- deep links: #x=<image px>&y=<image px>&z=<image zoom> -------------------
+  // Links are in map pixels, so they stay valid for a map version, and for
+  // later versions cut on the same lattice. A link that isn't three sane
+  // numbers is ignored and the map opens at its start view.
+  function readHash(hash = location.hash) {
+    const h = new URLSearchParams(hash.slice(1));
+    const x = parseFloat(h.get("x")), y = parseFloat(h.get("y")), z = parseFloat(h.get("z"));
+    if (!(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z))) return null;
+    const size = base0()?.getContentSize();
+    if (!size || z <= 0 || z > 64) return null;
+    // Anywhere on the image, or a little off it (a view centered near an edge)
+    if (x < -size.x || x > 2 * size.x || y < -size.y || y > 2 * size.y) return null;
+    return { x, y, z };
+  }
+  function goTo({ x, y, z }, immediately = false) {
+    const vp = viewer.viewport;
+    vp.zoomTo(base0().imageToViewportZoom(z), null, immediately);
+    vp.panTo(base0().imageToViewportCoordinates(x, y), immediately);
+  }
+  function startView() {
+    if (!fit || !inBounds(fit, START_VIEW.lon, START_VIEW.lat)) return null;
+    const [x, y] = lonLatToPx(fit, START_VIEW.lon, START_VIEW.lat);
+    return { x, y: y + START_VIEW.dy, z: START_VIEW.z };
+  }
+  viewer.addHandler("open", () => {
+    const start = readHash() || startView();
+    if (start) goTo(start, true);
+    updateSmoothing();
+  });
+  viewer.addHandler("animation-finish", () => {
+    const vp = viewer.viewport;
+    if (!base0()) return;
+    const c = base0().viewportToImageCoordinates(vp.getCenter());
+    const z = base0().viewportToImageZoom(vp.getZoom());
+    try {
+      history.replaceState(null, "", `#x=${Math.round(c.x)}&y=${Math.round(c.y)}&z=${z.toFixed(3)}`);
+    } catch { /* a page that may not rewrite its address still works */ }
+  });
+  // A link pasted into a tab that already shows the map changes only the hash
+  // (replaceState above doesn't fire this). The link is read from the event,
+  // not from the address: when an animation ends between the paste and this
+  // handler, the handler above has already written the view on screen back
+  // into the address, and the pasted link would be lost.
+  addEventListener("hashchange", (ev) => {
+    let hash = location.hash;
+    try {
+      hash = new URL(ev.newURL).hash;
+    } catch { /* an event without an address: the page's own will do */ }
+    const to = base0() && readHash(hash);
+    if (to) goTo(to, reduceMotion);
+  });
+
+  // --- controls -------------------------------------------------------------------
+  document.getElementById("zoom-in").onclick = () => viewer.viewport.zoomBy(1.6);
+  document.getElementById("zoom-out").onclick = () => viewer.viewport.zoomBy(1 / 1.6);
+  document.getElementById("home").onclick = () => viewer.viewport.goHome();
+
+  // --- address search ---------------------------------------------------------------
+  // Is this place on the map? Tested against the map's outline in map pixels
+  // (map.json "boundary": for Media, the borough line), not against a box. A
+  // map.json without an outline falls back to the image's own rectangle.
+  function onMap(lon, lat) {
+    if (!inBounds(fit, lon, lat)) return false; // far outside, where the fit means nothing
+    const [x, y] = lonLatToPx(fit, lon, lat);
+    if (rings) return pointInRings(rings, x, y);
+    const size = base0()?.getContentSize();
+    return !size || (x >= 0 && y >= 0 && x <= size.x && y <= size.y);
+  }
+
+  let pin = null;
+  function clearPin() {
     if (pin) viewer.removeOverlay(pin);
+    pin = null;
+  }
+  // The pin's point is the element's own position (its drawn shape hangs above
+  // that point, viewer.css), and it sits on map pixel (x, y)
+  function dropPin(x, y) {
+    clearPin();
     pin = document.createElement("div");
     pin.className = "pin";
     pin.setAttribute("aria-hidden", "true");
+    pin.dataset.x = x.toFixed(2);
+    pin.dataset.y = y.toFixed(2);
     viewer.addOverlay({ element: pin, location: base0().imageToViewportCoordinates(x, y),
-                        placement: OpenSeadragon.Placement.CENTER });
-    status.textContent = `${feat.properties.street_address} (pin marks street level).`;
-  } catch (err) {
-    status.textContent = "Search is unavailable right now.";
+                        placement: OpenSeadragon.Placement.TOP_LEFT });
   }
-});
+
+  if (offline) input.title = "Address search is off in this offline copy.";
+  else if (!fit) input.title = "Address search isn't available for this map.";
+  else input.title = `Your search is sent to ${PROVIDERS[GEOCODER].name} when you press Go.`;
+
+  let searches = 0;
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const q = input.value.trim();
+    const mine = ++searches; // a newer search replaces an unanswered one
+    if (!q) { clearPin(); status.textContent = ""; return; }
+    if (offline) {
+      status.textContent = "Address search needs the internet; it is off in this offline copy.";
+      return;
+    }
+    if (!fit || !base0()) {
+      status.textContent = "Address search isn't available for this map.";
+      return;
+    }
+    status.textContent = "Searching…";
+    try {
+      const hit = await geocode(q, { inside: onMap, bounds: fit.bounds_wgs84 });
+      if (mine !== searches) return;
+      if (!hit) {
+        status.textContent = `No address matched “${q.slice(0, 80)}”. Try a street address or an intersection, such as 201 W Front St.`;
+        return;
+      }
+      if (!onMap(hit.lon, hit.lat)) {
+        status.textContent = `${hit.label} is outside this map.`;
+        return;
+      }
+      const [x, y] = lonLatToPx(fit, hit.lon, hit.lat);
+      goTo({ x, y, z: 1 }, reduceMotion);
+      dropPin(x, y);
+      // Why "approximate": geocode.js and the about page (a Census answer is a
+      // spot along the block, not the building)
+      status.textContent = hit.approximate ? `${hit.label}: approximate location, at street level.`
+        : `${hit.label} (the pin is at street level).`;
+    } catch {
+      if (mine === searches) status.textContent = "Search is unavailable right now.";
+    }
+  });
+
+  // --- live layers (see TRANSIT_CUTS above) ---------------------------------------------
+  if (cut || weatherOn) {
+    // Their style rules come with them, and not before (live.css)
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "live.css";
+    document.head.append(css);
+    // The feed's files, where scripts/38_live_feed.py writes them: beside the
+    // map, on the page's own origin
+    const feed = "../output/live/";
+    const line = (id) => {
+      const p = document.createElement("p");
+      p.className = "status";
+      p.id = id;
+      p.setAttribute("aria-live", "polite");
+      document.querySelector(".bar").append(p);
+      return p;
+    };
+    if (cut) {
+      const { createTransitLayer } = await import("./transit.js");
+      const transit = createTransitLayer(viewer, {
+        meta, base: `../output/${found.area}/`, liveUrl: `${feed}vehicles.json`, trees: cut.trees === true,
+        status: line("transit-status"), reduceMotion,
+      });
+      if (viewer.isOpen()) transit.setOn(true);
+      else viewer.addOnceHandler("open", () => transit.setOn(true));
+    }
+    if (weatherOn) {
+      const { createWeatherLayer } = await import("./weather.js");
+      // A kind of weather can be switched on by hand to see how it looks:
+      // ?weather=snow|rain|mix|storm, with &intensity=light|heavy. Honoured only
+      // where the page is being tried out on one's own machine: a link must not
+      // be able to make a visitor's map rain. "storm" is rain with thunder.
+      const asked = params.get("weather"), level = params.get("intensity");
+      const force = ["localhost", "127.0.0.1"].includes(location.hostname) && ["snow", "rain", "mix", "storm"].includes(asked)
+        ? { kind: asked === "storm" ? "rain" : asked, intensity: ["light", "heavy"].includes(level) ? level : "moderate",
+            thunder: asked === "storm" }
+        : null;
+      // The temperature badge: top right on a wide window; in a narrow one it
+      // would cover the end of the bar, so it goes into the bar's title row,
+      // before the cut's note, which may wrap under the title (live.css)
+      const badge = document.createElement("p");
+      badge.className = "temp";
+      badge.id = "temp";
+      badge.hidden = true;
+      const narrow = matchMedia(BADGE_IN_BAR);
+      const seat = () => (narrow.matches ? document.getElementById("note").before(badge) : mapEl.before(badge));
+      seat();
+      narrow.addEventListener("change", seat);
+      createWeatherLayer(viewer.container, {
+        url: `${feed}weather.json`, status: line("weather-status"), reduceMotion, force, badge,
+        // The sun rises and sets on the map's own place, not on the airport's
+        place: fit ? { lat: fit.lat0, lon: fit.lon0 } : undefined,
+      });
+    }
+  }
+}

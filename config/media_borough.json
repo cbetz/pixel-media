@@ -1,0 +1,145 @@
+{
+  "name": "media_borough",
+  "label": "Media Borough, Pennsylvania",
+  "bbox_wgs84": [
+    -75.399685,
+    39.911963,
+    -75.378087,
+    39.929568
+  ],
+  "projection_origin": [
+    -75.3889,
+    39.9208
+  ],
+  "camera": {
+    "view_bearing_deg": 54,
+    "elevation_deg": 45,
+    "meters_per_pixel": 0.293,
+    "frame_px": 1024
+  },
+  "max_height_m": 60,
+  "imagery_zoom": 19,
+  "imagery": {
+    "service": "PEMA_2021"
+  },
+  "lidar": {
+    "collection": "pa17_2024_south",
+    "region": "render"
+  },
+  "wgs84_to_nad83_m": [
+    0.4,
+    -1.02
+  ],
+  "footprints": {
+    "sources": [
+      "microsoft",
+      "dvrpc"
+    ],
+    "split_with_osm": true
+  },
+  "default_building_height_m": 7.0,
+  "ground_filter": {
+    "median_px": 5
+  },
+  "wall_tint": {
+    "max_height_m": 20,
+    "color": [
+      150,
+      82,
+      62
+    ],
+    "mix": 0.55
+  },
+  "height_outlier_ratio": 3.0,
+  "clip_frames_to_area": true,
+  "clip_to_city": true,
+  "camera_distance_m": 20000.0,
+  "building_shapes": "roofs",
+  "roofs": {
+    "base": "visible_walls",
+    "shared_base": true,
+    "straight_added": true,
+    "straight_levels": true,
+    "pitched_groups": true
+  },
+  "facades": "attributes",
+  "facade_attrs": {
+    "core_zones": [
+      [
+        "Media Borough",
+        "ROA"
+      ]
+    ],
+    "landmarks": "config/media_landmarks.json",
+    "lidar_additions": true,
+    "inventory_storefronts": "flat",
+    "neutral_paint_m2": 300,
+    "eave_offset_m": 0.5,
+    "outbuilding_eave_m": 4.7,
+    "garage_eave_m": 4.0,
+    "house_window_wall_m": 1.9
+  },
+  "trees": "lidar",
+  "trees_lidar": {
+    "rail_visible_m": 2.0,
+    "tram_visible_m": 2.5
+  },
+  "tree_tint": "position",
+  "true_ortho": true,
+  "true_ortho_options": {
+    "fit": {
+      "own_margin": 1.1
+    },
+    "texture": true,
+    "unseen_roof": "flat"
+  },
+  "shadow_correct": true,
+  "strip_balance": {
+    "blend_m": 40
+  },
+  "photo_tone": {
+    "pavement": 138,
+    "black": 22,
+    "white": 245,
+    "shadow_gamma": 1.0,
+    "saturation": 1.0
+  },
+  "lawn_correct": "landcover",
+  "lawn_landcover": {
+    "shade": 0.35,
+    "texture": 2.5,
+    "shade_range": [
+      0.85,
+      1.2
+    ],
+    "texture_range": [
+      0.75,
+      1.45
+    ],
+    "fill_texture": false,
+    "crown_clearing_light": null
+  },
+  "lawn_building_margin_m": 0.25,
+  "dried_ponds": {
+    "reach_m": 30
+  },
+  "qa": {
+    "needle_min_h_m": 10,
+    "needle_min_jump_m": 5,
+    "needle_max_m2": 40,
+    "needle_min_ratio": 1
+  },
+  "frame_check": {
+    "fill": 0.004
+  },
+  "check_valid_polygons": true,
+  "roof_tier_sides": "photo",
+  "lidar_water_min_m2": 20,
+  "water_paint": true,
+  "rail_paint": true,
+  "repaint_river": false,
+  "repaint_bodies": "lost",
+  "repaint_round_plain": true,
+  "lidar_structures": false,
+  "water_level_m": null
+}

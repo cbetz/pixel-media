@@ -1,0 +1,158 @@
+{
+  "about": "Reviewed facade facts for Media's landmarks, read by pixelmedia.facade_attrs (config key facade_attrs.landmarks). Each entry applies to the footprint its lon/lat falls in (or the nearest within 8 m); 'also' lists further points for a landmark that stands on several footprints. An entry may pin 'use', 'material' (a palette of pixelmedia.facades.PALETTES), 'stories', the bands 'storefront', 'porch', 'cornice', and 'wall_rgb' (the wall color itself); 'snap_m' replaces the 8 m for one entry (0: only a building the point lies in). Only what the local research states is pinned: a landmark whose wall material it does not give is not listed, and takes the typical palette of its kind like any other building. The four tanks and the two courts at the end of the list are the exception: they are read off the project's own aerial photograph and LiDAR, as each source line says. Positions are points well inside the footprints of data/processed/media_borough_buildings.geojson (working frame, see pixelmedia.datum), set on Nov. 24, 2026; the two courts are no footprints (the LiDAR found them) and are pinned at points well inside their decks. Every source line but the tanks' repeats what the project's local research digest (research/_digest/local.md) cites for that landmark; none was fetched again when this file was written. An entry that a published list must not hold is kept in config/local/media_landmarks.json, which git ignores: the same format, read after this file, its entries added after these.",
+  "landmarks": [
+    {
+      "name": "Delaware County Courthouse",
+      "lon": -75.39167, "lat": 39.91977,
+      "also": [[-75.391276, 39.919589], [-75.392124, 39.919708], [-75.39154, 39.919626], [-75.391862, 39.919668]],
+      "note": "The four 'also' points are the units inside the courthouse's own outline: its light wells in OpenStreetMap (relation 2816554), cut out of the same source polygon by the footprint merge. The December 2024 LiDAR shows them built over (roofs 7 to 18 m up), so the scene draws them, and without these points each took a palette of its own (one came out red brick inside the marble). Added Nov. 24, 2026 when the scene build was wired.",
+      "use": "civic", "material": "marble", "stories": 3,
+      "source": "White Georgia-marble Classical Revival front 'erected in 1913', Ionic portico, three stories plus pediment: delcopa.gov/courts/directions-courthouse-and-government-center; en.wikipedia.org/wiki/Media,_Pennsylvania; OSM relation 2816554"
+    },
+    {
+      "name": "County Court Apartments (1 Veterans Square)",
+      "lon": -75.39164, "lat": 39.91894,
+      "use": "apartment", "material": "buff", "stories": 4,
+      "source": "Four stories, buff brick over an arched stone ground floor: commons.wikimedia.org/wiki/File:One_Vets_Sq_Media_Delco_PA.JPG"
+    },
+    {
+      "name": "Media Municipal Center (Borough Hall)",
+      "lon": -75.38828, "lat": 39.92093,
+      "use": "civic", "material": "fieldstone",
+      "source": "The stone Miller mansion with stucco additions, 301 N Jackson St: local research digest (civic landmarks, from the borough's history pages at mediaborough.com); OSM amenity=townhall"
+    },
+    {
+      "name": "Media-Upper Providence Free Library",
+      "lon": -75.38892, "lat": 39.91902,
+      "use": "civic", "material": "brick", "stories": 2,
+      "source": "Two-story red brick, 1 E Front St: commons.wikimedia.org/wiki/File:Media_Public_Library_new_DelCo_PA.jpg"
+    },
+    {
+      "name": "Delaware County Institute of Science",
+      "lon": -75.39166, "lat": 39.91877,
+      "use": "civic", "material": "brick", "stories": 2,
+      "source": "1867 red brick temple front of two tall stories, 11 Veterans Square: en.wikipedia.org/wiki/Delaware_County_Institute_of_Science"
+    },
+    {
+      "name": "Media Elementary School",
+      "lon": -75.38700, "lat": 39.91804,
+      "also": [[-75.38647, 39.91783], [-75.38660, 39.91799]],
+      "use": "school", "material": "greystone", "stories": 3,
+      "source": "Built 1915 as the high school: three-story grey stone with crenellated parapets, 120 E Front St: local research digest (civic landmarks, citing mediaborough.com/215/1900-to-1950)"
+    },
+    {
+      "name": "Media-Providence Friends School",
+      "lon": -75.39138, "lat": 39.92129,
+      "use": "school", "material": "brick", "stories": 2,
+      "source": "Two-story red brick, 125 W 3rd St, school founded 1876: en.wikipedia.org/wiki/Media-Providence_Friends_School"
+    },
+    {
+      "name": "Media Theatre",
+      "lon": -75.38731, "lat": 39.91742,
+      "material": "brick", "stories": 2,
+      "source": "Opened 1927: two-story red brick front with a white marquee, 104 E State St: en.wikipedia.org/wiki/Media_Theatre; commons.wikimedia.org/wiki/File:Media_Theatre.jpg"
+    },
+    {
+      "name": "Media Armory",
+      "lon": -75.38888, "lat": 39.91754,
+      "use": "retail", "material": "greystone", "stories": 2, "storefront": false,
+      "source": "1908, stone, two stories plus basement, a grocery on the upper level (so a shop, but with the armory's stone front, not a glazed one), 12 E State St: en.wikipedia.org/wiki/Media_Armory"
+    },
+    {
+      "name": "First National Bank building",
+      "lon": -75.39187, "lat": 39.91800,
+      "material": "greystone", "storefront": false,
+      "source": "Grey stone with two round turrets and red tile roofs, 114 W State St: openstreetmap.org/way/555769343; county historic survey"
+    },
+    {
+      "name": "Media Presbyterian Church",
+      "lon": -75.38889, "lat": 39.91633,
+      "use": "worship", "material": "white",
+      "source": "1855, white Greek Revival with a gold-domed steeple, 30 E Baltimore Ave: en.wikipedia.org/wiki/Media,_Pennsylvania; commons.wikimedia.org/wiki/File:Presby_Media_PA.JPG"
+    },
+    {
+      "name": "Nativity of the Blessed Virgin Mary Church",
+      "lon": -75.38827, "lat": 39.91581,
+      "use": "worship", "material": "greystone",
+      "source": "1882, grey stone with a tall spire, 30 E Franklin St: commons.wikimedia.org/wiki/File:BVM_1868_Media_PA.JPG"
+    },
+    {
+      "name": "Christ Church (Episcopal)",
+      "lon": -75.39288, "lat": 39.91653,
+      "use": "worship", "material": "fieldstone",
+      "source": "Grey fieldstone with a slate-spired tower, 311 S Orange St: local research (churches); OSM way 1250541788 (bell tower)"
+    },
+    {
+      "name": "Campbell AME Church",
+      "lon": -75.39018, "lat": 39.92098,
+      "use": "worship", "material": "greystone",
+      "source": "Grey stone with a short tower, 33 W 3rd St: county historic survey; local research (churches)"
+    },
+    {
+      "name": "Minshall House",
+      "lon": -75.38173, "lat": 39.91799,
+      "use": "house", "material": "fieldstone", "stories": 2,
+      "source": "About 1750, fieldstone, two and a half stories, 'believed to be the oldest house in Media': mediaborough.com/217/Media-Minshall-House"
+    },
+    {
+      "name": "Media station depot",
+      "lon": -75.39468, "lat": 39.91410,
+      "use": "civic", "material": "brick", "stories": 1,
+      "source": "One-story red brick depot with a wide canopy: commons.wikimedia.org/wiki/File:Media_Station.JPG; en.wikipedia.org/wiki/Media_station_(SEPTA)"
+    },
+    {
+      "name": "Philip Jaisohn Memorial House",
+      "lon": -75.38709, "lat": 39.91355,
+      "use": "house", "material": "brick", "stories": 2,
+      "source": "Two-and-a-half-story brick house of 1925 (two full floors below the roof), 100 E Lincoln St: mediaborough.com/464/Media-Boseong-Korea---Sister-Cities"
+    },
+    {
+      "name": "Government Center Garage",
+      "lon": -75.39083, "lat": 39.92063,
+      "use": "parking",
+      "source": "The county's parking deck on the W 3rd St side of the Government Center: local research digest (parking decks, from the county's Media parking map layer)"
+    },
+    {
+      "name": "Water tank (north)",
+      "lon": -75.385319, "lat": 39.924645,
+      "use": "utility", "material": "white", "wall_rgb": [244, 245, 246],
+      "note": "The pins of the four tanks are the centers of their round roofs in the December 2024 LiDAR (review data: output/media_borough/audit/phaseB2/critic-landmarks/round.json), so they hold whether a tank is drawn on its four-cornered footprint or as a circle. Use 'utility' draws plain walls: no windows. Added Nov. 24, 2026 after the review (findings L-01 and D-05): by the guesses of their kind the two tall tanks were mid-grey metal.",
+      "source": "A white round steel tank, wall and dome white on the January 2021 state aerial photograph the map is built on (PEMA 2021 orthoimagery); 20.3 m across and 32.6 m high in the December 2024 LiDAR"
+    },
+    {
+      "name": "Water tank (south)",
+      "lon": -75.38535, "lat": 39.924334,
+      "use": "utility", "material": "white", "wall_rgb": [244, 245, 246],
+      "source": "A white round steel tank, wall and dome white on the January 2021 state aerial photograph the map is built on (PEMA 2021 orthoimagery); 19.7 m across and 31.7 m high in the December 2024 LiDAR"
+    },
+    {
+      "name": "Water tank (small)",
+      "lon": -75.385542, "lat": 39.924517,
+      "use": "utility", "material": "white", "wall_rgb": [244, 245, 246],
+      "source": "A low white round tank beside the two tall ones, white on the January 2021 state aerial photograph the map is built on (PEMA 2021 orthoimagery); 12.9 m across and 6.7 m high in the December 2024 LiDAR"
+    },
+    {
+      "name": "Treatment plant round tank",
+      "lon": -75.399582, "lat": 39.915029,
+      "also": [[-75.399572, 39.915009]],
+      "note": "One round tank in two polygons: a 21 m2 footprint and, around it, the rest of the roof as the LiDAR found it. The 'also' point is in the footprint.",
+      "use": "utility", "material": "concrete", "wall_rgb": [205, 205, 200],
+      "source": "A round tank at the wastewater plant by the railway, pale rim and wall, dark top with a radial walkway on the January 2021 state aerial photograph the map is built on (PEMA 2021 orthoimagery); 10.3 m across in the December 2024 LiDAR"
+    },
+    {
+      "name": "West End Flats court (east)",
+      "lon": -75.39697, "lat": 39.917349,
+      "snap_m": 0,
+      "note": "The two courts of West End Flats are no footprints: the LiDAR found them between the wings of the block (footprint 106985136), and their ids change whenever the roofs are traced again. So they are pinned by place, each at the point of its deck furthest from the walls around it (11.1 m and 5.0 m in the roofs result of Nov. 24, 2026), with 'snap_m': 0: the entry marks only a building its point lies in, and nothing at all where the LiDAR's buildings are not among the footprints (the usual reach of 8 m would hand the west court's entry to the block and draw the whole block windowless). Use 'outbuilding' draws plain walls; wall_rgb is the block's own wall color as pixelmedia.facade_attrs draws it (brick, from the block's id: a test keeps the two equal). The entries back the rule that tells a court from a wing (facade_attrs DEFAULTS, annex_wall_share), which makes both courts plain by itself today, on thin margins. Added Nov. 24, 2026 after the diff review (finding R-facades-trees-01).",
+      "use": "outbuilding", "material": "brick", "wall_rgb": [164, 104, 82],
+      "source": "A paved and planted court deck inside the U of the apartment block, open to the south, on the January 2021 state aerial photograph the map is built on (PEMA 2021 orthoimagery); 825 m2, its deck about 11 m above the street under eaves of 24.4 m in the December 2024 LiDAR"
+    },
+    {
+      "name": "West End Flats court (west)",
+      "lon": -75.397474, "lat": 39.917387,
+      "snap_m": 0,
+      "use": "outbuilding", "material": "brick", "wall_rgb": [164, 104, 82],
+      "source": "A narrow paved court deck between two wings of the same block, open to the south, on the January 2021 state aerial photograph the map is built on (PEMA 2021 orthoimagery); 287 m2, its deck about 11 m above the street under eaves of 24.4 m in the December 2024 LiDAR"
+    }
+  ]
+}

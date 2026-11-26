@@ -1,0 +1,89 @@
+{
+  "about": "Buildings wrongly taken for newer than the photo, or wrongly not, each checked against the photo and the LiDAR. new_since_photo true: the photo was taken before the building at lonlat stood, so its picture is not on the photo (its roof wears the typical roof color); false: the photo shows it (it wears the photo). The building is the one whose plan holds the point, with or without a footprint. Read by pixelmedia.reviewed.photo_overrides for one area; photo_override_points gives the points in local metres. Every entry needs id (a name for the entry), area (the config it applies to: there must be a config/<area>.json), lonlat ([longitude, latitude] in the map's working frame, as every file here), new_since_photo (true or false), reason, source (what was looked at) and reviewed (the date, YYYY-MM-DD). The place must lie on the ground the area's frames show. pixelmedia.reviewed.entry_problems says what an entry lacks and place_problems what is wrong with its place; the loader refuses a list with an entry that fails either, and the scene build stops on an entry at whose place no building stands: no entry loads and does nothing. The rule comes first: an entry is written only where the roofs module's flag and the look at the photo differ, and the build's QA says for each entry which building it hit and what the rule had said (roofs_photo_overrides).",
+  "entries": [
+    {
+      "id": "new_house_around_an_old_roof",
+      "area": "media_borough",
+      "lonlat": [
+        -75.396156,
+        39.920154
+      ],
+      "new_since_photo": true,
+      "reason": "The LiDAR shows a cross-gabled house of 169 m2 around a small older roof; the photo shows that small roof among evergreens and nothing of the house. The rule clears the flag: the piece stands against a building, the land cover saw open ground on under half of it, and its winter NDVI is 0.292, just under the 0.30 that reads as vegetation.",
+      "source": "The January 2021 photo as fetched and the December 2024 LiDAR heights side by side: output/media_borough/audit/phaseB2c/integrate-shapes/pictures/s02_o1_old_roof_among_evergreens.png; the roofs repair's sheet of the same place (output/media_borough/audit/phaseB2d/repair-roofs/pictures/r01_flags_back_and_overrides.jpg)",
+      "reviewed": "2026-11-25"
+    },
+    {
+      "id": "wing_where_a_patio_was",
+      "area": "media_borough",
+      "lonlat": [
+        -75.390386,
+        39.925215
+      ],
+      "new_since_photo": true,
+      "reason": "The LiDAR shows a wing of full height (90 m2, 11 m at the top) against a house; the photo shows open paved ground in its place. The rule clears the flag: the piece stands against a building, the land cover saw open ground on under half of it and its winter NDVI is 0.22.",
+      "source": "The January 2021 photo as fetched and the December 2024 LiDAR heights side by side: output/media_borough/audit/phaseB2c/integrate-shapes/pictures/s02_o2_patio_now_a_wing.png; the roofs repair's sheet of the same place (output/media_borough/audit/phaseB2d/repair-roofs/pictures/r01_flags_back_and_overrides.jpg)",
+      "reviewed": "2026-11-25"
+    },
+    {
+      "id": "left_of_the_demolished_building_600_north_olive_street",
+      "area": "media_borough",
+      "lonlat": [
+        -75.389862,
+        39.924647
+      ],
+      "new_since_photo": true,
+      "reason": "What the roofs keep of the footprint of the building demolished at 600 North Olive Street (98 m2 in pieces, footprint 532495672) lies under the roofs of the newer buildings on the lot, and the photo shows the demolished building's roof and its car park there. The rule flags only buildings without a footprint, so these parts wore pieces of the old roof's picture.",
+      "source": "The January 2021 photo as fetched and the December 2024 LiDAR heights side by side: output/media_borough/audit/phaseB2c/integrate-shapes/pictures/s02_o5_left_of_gone_footprint.png; the ground photo's reviewed fill of the same lot (config/ground_fills.json, 600 North Olive Street)",
+      "reviewed": "2026-11-25"
+    },
+    {
+      "id": "old_garage_under_a_crown_north",
+      "area": "media_borough",
+      "lonlat": [
+        -75.394394,
+        39.926883
+      ],
+      "new_since_photo": false,
+      "reason": "A low building of 86 m2, 4.3 m high, under a tree's crown: the photo shows a dark roof plane under the bare branches. The rule keeps the flag: where canopy hid the piece from the land cover the winter photo decides, and the NDVI under these branches is 0.33, over the 0.30 that reads as vegetation.",
+      "source": "The January 2021 photo as fetched and the December 2024 LiDAR heights side by side: output/media_borough/audit/phaseB2c/integrate-shapes/pictures/s02b_two_garages_close.png; the roofs review's sheet of the flags that remain (output/media_borough/audit/phaseB2c/review-roofs/pictures/e_remaining_03.jpg); the first review of the shapes looked at it as well and found it in the photo (output/media_borough/audit/phaseB2/verify-shapes/data/v18_new_flag_looked_at.json)",
+      "reviewed": "2026-11-25"
+    },
+    {
+      "id": "old_garage_under_a_crown_east",
+      "area": "media_borough",
+      "lonlat": [
+        -75.379467,
+        39.919558
+      ],
+      "new_since_photo": false,
+      "reason": "A gabled garage of 41 m2 under a crown: the photo shows its grey-green roof under bare branches. The rule keeps the flag: canopy hid all of it from the land cover, and its winter NDVI is 0.36, over the 0.30 that reads as vegetation.",
+      "source": "The January 2021 photo as fetched and the December 2024 LiDAR heights side by side: output/media_borough/audit/phaseB2c/integrate-shapes/pictures/s02b_two_garages_close.png; the roofs review's sheet of the flags that remain (output/media_borough/audit/phaseB2c/review-roofs/pictures/e_remaining_04.jpg); the first review of the shapes looked at it as well and found it in the photo (output/media_borough/audit/phaseB2/verify-shapes/data/v18_new_flag_looked_at.json)",
+      "reviewed": "2026-11-25"
+    },
+    {
+      "id": "garage_at_the_end_of_a_drive",
+      "area": "media_borough",
+      "lonlat": [
+        -75.393807,
+        39.921477
+      ],
+      "new_since_photo": false,
+      "reason": "A free-standing garage of 50 m2 whose grey roof the photo shows plainly at the end of a drive. The rule flags it: the land cover shows no structure there (it calls three quarters of the roof open ground).",
+      "source": "The January 2021 photo as fetched and the December 2024 LiDAR heights side by side: output/media_borough/audit/phaseB2c/integrate-shapes/pictures/s02_o8_garage_50m2.png; the roofs review's sheet of the flags that remain (output/media_borough/audit/phaseB2c/review-roofs/pictures/e_remaining_03.jpg)",
+      "reviewed": "2026-11-25"
+    },
+    {
+      "id": "building_site_with_its_roof_on",
+      "area": "media_borough",
+      "lonlat": [
+        -75.38575,
+        39.916073
+      ],
+      "new_since_photo": false,
+      "reason": "A flat-roofed building of 302 m2 that was a building site when the photo was taken, its white roof and rooftop units already on (the picture leans west of the plan by the building's height). The rule flags every free-standing piece of 100 m2 or more, of which only one in thirteen is in the photo: this is another.",
+      "source": "The January 2021 photo as fetched and the December 2024 LiDAR heights side by side: output/media_borough/audit/phaseB2c/integrate-shapes/pictures/s02_o9_site_with_roof_on.png; the roofs review's sheet of the flags that remain (output/media_borough/audit/phaseB2c/review-roofs/pictures/e_remaining_01.jpg)",
+      "reviewed": "2026-11-25"
+    }
+  ]
+}

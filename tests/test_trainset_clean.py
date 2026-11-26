@@ -1,11 +1,11 @@
 """Clean (self-distilled) training set: filters, terrain classes, held-out
-exclusion and provenance (pixelphilly.trainset_clean)."""
+exclusion and provenance (pixelmedia.trainset_clean)."""
 
 import numpy as np
 import pytest
 from shapely.geometry import box
 
-from pixelphilly import trainset_clean as tc
+from pixelmedia import trainset_clean as tc
 
 
 # --- filters ------------------------------------------------------------------
@@ -116,7 +116,7 @@ def test_provenance_check_rejects_any_gemini_trace():
 
 # --- masked scores, featureless input, seed choice -----------------------------
 def test_flat_share_masked_ignores_masked_pixels():
-    from pixelphilly.qa import flat_share
+    from pixelmedia.qa import flat_share
     rng = np.random.default_rng(0)
     img = rng.integers(0, 255, (40, 40, 3)).astype(np.uint8)  # noisy: nothing flat
     img[:, 20:] = 90  # right half flat

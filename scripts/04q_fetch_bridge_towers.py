@@ -2,7 +2,7 @@
 towers (Ben Franklin and Walt Whitman).
 
 The 2024 aerial shows each tower only from above, and the 2022 LiDAR shapes
-on the decks were removed (pixelphilly.bridges.drop_deck_parts), so without
+on the decks were removed (pixelmedia.bridges.drop_deck_parts), so without
 these the model drew the bridges with one tower or none (Nov. 9 redraw,
 output/review/bridges/nj/gpu_test/). The outlines give each tower's
 position and leg footprint; heights come from config/bridge_towers.json,
@@ -13,11 +13,11 @@ points found by the Nov. 9 research.
 Writes data/raw/<area>_bridge_towers.json (Overpass JSON). License: ODbL
 1.0; credit "© OpenStreetMap contributors".
 
-Usage: PP_AREA=south_lidar uv run python scripts/04q_fetch_bridge_towers.py
+Usage: PM_AREA=south_lidar uv run python scripts/04q_fetch_bridge_towers.py
 """
 
-from pixelphilly.projection import load_config
-from pixelphilly.sources import fetch_overpass
+from pixelmedia.projection import load_config
+from pixelmedia.sources import fetch_overpass
 
 # Tower points (OSM ways 754832342 and 755034376 for the PA towers; the NJ
 # points from the same mapping), used only to scope the query

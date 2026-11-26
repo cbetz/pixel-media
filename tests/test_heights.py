@@ -1,6 +1,6 @@
 import pytest
 
-from pixelphilly.heights import FT_TO_M, building_height
+from pixelmedia.heights import FT_TO_M, building_height
 
 
 def test_approx_height_wins():

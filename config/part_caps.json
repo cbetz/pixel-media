@@ -1,19 +1,18 @@
 {
-  "about": "LiDAR-shaped footprint parts (ids <footprint>-<k>) that the 2022 LiDAR shaped from objects the 2024 aerial shows aren't buildings. Each entry is a reviewed lon/lat point, a radius and a height: parts of any footprint within radius_m of the point and taller than max_m are dropped in scripts/05_build_scene.py (pixelphilly.reviewed.drop_capped_parts); the footprint's other parts stay.",
+  "about": "Parts that the LiDAR shaped from objects the aerial shows aren't the building's. Each entry is a reviewed lon/lat point, a radius and a height, for one area. Where the buildings are shaped by pixelmedia.roofs (\"building_shapes\": \"roofs\", Media), a part of any building within radius_m of the point that rises above max_m is cut down to max_m, and left out when it starts at or above it (reviewed_roofs in scripts/05_build_scene.py): the point and the radius must reach the part and nothing else that tall. Elsewhere LiDAR-shaped footprint parts (ids <footprint>-<k>) within the radius and taller than max_m are dropped (pixelmedia.reviewed.drop_capped_parts); the footprint's other parts stay. Every entry needs id (a name for the entry), area (the config it applies to), lonlat, radius_m, max_m, reason, source and reviewed. Media: the rim of the main roof on the terrace of West End Flats. The entries Pixel Philly kept here were reviewed against Philadelphia's data and are keyed by Philadelphia's ids and places; they are kept as test fixtures in tests/fixtures/reviewed/.",
   "entries": [
     {
-      "id": "walt_whitman_pa_cranes",
-      "area": "south_lidar",
+      "id": "west_end_flats_terrace_rim",
+      "area": "media_borough",
       "lonlat": [
-        -75.13335,
-        39.90505
+        -75.397077,
+        39.917393
       ],
-      "radius_m": 45.0,
-      "max_m": 13.0,
-      "reason": "Packer Ave Marine Terminal warehouse beside the Walt Whitman Bridge's PA tower. Footprints 14875 (the 20,650 m² warehouse) and 326703 (the terminal) had 85 LiDAR parts of 34-57 m here, plus eight slivers of 10-24 m² at 18.4-19.1 m, which drew as a cluster of high-rises next to the bridge deck. The 2024 aerial shows only the warehouse roof and two blue container gantry cranes, no tall building: the 2022 LiDAR caught the cranes. The warehouse roof is 10.9 m (part 326703-1088, 16,324 m²); the tallest real roof part in range is 12.1 m (326703-1298, 1,048 m²), so the cap is 13 m. The first cap, 25 m, left the 18-19 m slivers standing (output/review/bridges/nj/render_v2/ww_block.jpg). The terminal's other crane parts, about 330 m south (39.899-39.902), are out of range and untouched.",
-      "source": "City 2024 3-inch aerial, output/review/bridges/nj/aerial_ww_block.jpg; render output/review/bridges/nj/render_new/ww_block.jpg; render output/review/bridges/nj/render_v2/ww_block.jpg",
-      "reviewed": "2026-11-09",
-      "approved_by": "Stephen (Nov. 9: 'the southern bridge has buildings on the roadway')"
+      "radius_m": 1.6,
+      "max_m": 9.73,
+      "reason": "The terrace of West End Flats, a deck the LiDAR found alone, carries a blade of 20 m2 (1.6 m wide, 17.4 m long) at 22.4 m beside its deck at 8.6 to 9.7 m: where its straightened plan reaches the main block, the cells of the main roof's rim are taken for the terrace's own roof. The cap brings that one part down to the terrace's level (9.73 m, its eaves). The point lies on the deck, 1.1 m from the blade and 2.2 m from the nearest part of the main block that rises above the cap, so the radius of 1.6 m reaches the blade alone.",
+      "source": "The January 2021 photo as fetched and the December 2024 LiDAR heights side by side (output/media_borough/audit/phaseB2c/integrate-shapes/pictures/s02_c1_terrace_west_end_flats.png), the roofs repair's sheet of the terrace's parts (output/media_borough/audit/phaseB2d/repair-roofs/pictures/r08_west_end_flats_terrace_blade_left.jpg), and the parts the cap cuts, tried on the built roofs (output/media_borough/audit/phaseB2c/integrate-shapes/data/s04_entries_opt1.json)",
+      "reviewed": "2026-11-25"
     }
   ]
 }

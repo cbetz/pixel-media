@@ -7,13 +7,29 @@ __pycache__/
 # Secrets: the Gemini API key lives here
 .env
 
-# Raw downloads: not in git. scripts/00_get_data.py fetches the exact snapshot from the
-# GitHub release; MANIFEST.json (provenance) and SHA256SUMS (checksums) stay tracked.
+# Raw downloads: not in git. The fetch scripts (scripts/01 to 04s) download them again;
+# MANIFEST.json (what was fetched, from where, under which licence) stays tracked.
 data/raw/*
 !data/raw/MANIFEST.json
-!data/raw/SHA256SUMS
+# Derived footprints: rebuilt by scripts/01b_merge_footprints.py. Kept out of git because
+# the file mixes Microsoft (CDLA-Permissive-2.0) and OpenStreetMap (ODbL) data, and
+# sharing it would carry both licences' terms for databases.
+data/processed/*_buildings.geojson
 data/processed/*.jpg
 data/processed/*.png
+# Media's scene and its QA file: one command rebuilds both (scripts/05_build_scene.py).
+# The scene is the derived footprints above, moved and trimmed, with facade fields worked
+# out from OpenStreetMap tags among others, so it stays out of git for the same reason;
+# the QA file differs from build to build (build time, memory).
+data/processed/media_borough_scene.json
+data/processed/media_borough_qa.json
+# The open water the build confirmed, for the water repaint: written anew by every build, like the scene.
+data/processed/media_borough_water_bodies.geojson
+# What a scene build that was killed leaves beside its outputs (.<name>.<pid>.part:
+# written_beside in scripts/05_build_scene.py): those very files under another name,
+# the scene and a 380 MB photo cache among them. The next build removes them.
+data/processed/.*.part
+data/processed/**/.*.part
 
 # Generated images
 output/
@@ -28,3 +44,8 @@ data/landmarks/refs/
 
 # Promo videos' camera paths: local only (the videos themselves are in output/flyover/, ignored above)
 config/flyover/promo*.json
+
+# Reviewed entries that stay on this machine and out of a published repository. A file in here is read
+# after the tracked file of the same name and its entries are added to that file's list
+# (pixelmedia.facade_attrs.load_landmarks).
+config/local/

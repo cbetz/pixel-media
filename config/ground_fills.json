@@ -1,0 +1,70 @@
+{
+  "about": "Roof pictures of buildings that are gone, to be painted out of the ground photo, each checked against the photo and the LiDAR. An entry names one footprint of this map's footprint file (footprint: its objectid) or draws one polygon (polygon: a ring of [longitude, latitude] points). The scene build (scripts/05_build_scene.py, after the true-ortho step) sweeps a footprint to where its roof's picture lies in the photo (the building's height times the photo's lean there; the height is the footprint file's height_attr_m and a metre for the roof, 6 m where the file has none), takes a polygon as it is drawn, grows the shape by buffer_m metres and fills it from the ground around it; what stands there today is neither painted nor painted from. Read by pixelmedia.reviewed.ground_fills for one area; ground_fill_shapes gives the shapes in local metres. Every entry needs id (a name for the entry), area (the config it applies to: there must be a config/<area>.json), lonlat ([longitude, latitude] in the map's working frame, as every file here), buffer_m (0 to 20), footprint or polygon, reason, source (what was looked at) and reviewed (the date, YYYY-MM-DD). The lonlat and every point of a polygon must lie on the ground the area's frames show; the polygon must not cross itself and must cover a square metre; the shape, polygon or footprint, must lie within 25 m of the entry's lonlat. pixelmedia.reviewed.entry_problems says what an entry lacks and place_problems what is wrong with its place; the loader refuses a list with an entry that fails either, and ground_fill_shapes a footprint that is not in the file or lies elsewhere, so no entry loads and paints nothing.",
+  "entries": [
+    {
+      "id": "600 North Olive Street",
+      "area": "media_borough",
+      "lonlat": [
+        -75.390092,
+        39.924651
+      ],
+      "footprint": 532495672,
+      "buffer_m": 2.0,
+      "reason": "The photo shows a pale blue hipped roof of 764 m2. The 2024 LiDAR shows open ground where it stood and three newer buildings on and beside the lot (16 % of the footprint's cells hold anything 2 m up, all of it theirs): the building is gone, and its roof's picture lies flat on the lot (review L-05).",
+      "source": "the PEMA photo of January 2021 as fetched and after the true-ortho step, beside the 2024 LiDAR's heights above the ground: output/media_borough/audit/phaseB2c/integrate-ground/pictures/f01_gone_532495672.png (in frame_03_03 at 663, 616)",
+      "reviewed": "2026-11-24"
+    },
+    {
+      "id": "gone house, footprint 992665464",
+      "area": "media_borough",
+      "lonlat": [
+        -75.384916,
+        39.911186
+      ],
+      "footprint": 992665464,
+      "buffer_m": 2.0,
+      "reason": "The photo shows a house of 182 m2 with a light grey roof. In the 2024 LiDAR no cell of the footprint holds anything 2 m up (the tallest tenth of its cells stands 0.05 m): the house is gone, and its picture lies on the lawn (review L-05).",
+      "source": "the PEMA photo of January 2021 as fetched and after the true-ortho step, beside the 2024 LiDAR's heights above the ground: output/media_borough/audit/phaseB2c/integrate-ground/pictures/f01_gone_992665464.png (in frame_08_04 at 565, 852)",
+      "reviewed": "2026-11-24"
+    },
+    {
+      "id": "gone house, footprint 299193395",
+      "area": "media_borough",
+      "lonlat": [
+        -75.392342,
+        39.928179
+      ],
+      "footprint": 299193395,
+      "buffer_m": 2.0,
+      "reason": "The photo shows a small house with a dark grey roof at the edge of a cleared lot. In the 2024 LiDAR the footprint is open ground but for a crown's overhang on its north-east corner (21 % of its cells, 17 m up): the house is gone, and its picture lies on the lot (review L-05).",
+      "source": "the PEMA photo of January 2021 as fetched and after the true-ortho step, beside the 2024 LiDAR's heights above the ground: output/media_borough/audit/phaseB2c/integrate-ground/pictures/f01_gone_299193395.png (in frame_02_03 at 220, 434)",
+      "reviewed": "2026-11-24"
+    },
+    {
+      "id": "gone garage, footprint 641921481",
+      "area": "media_borough",
+      "lonlat": [
+        -75.385065,
+        39.911412
+      ],
+      "footprint": 641921481,
+      "buffer_m": 2.0,
+      "reason": "The photo shows a garage of 55 m2 with a dark roof beside a building that still stands. In the 2024 LiDAR 1 % of the footprint's cells hold anything 2 m up: the garage is gone, and its picture lies on the yard (review G-10).",
+      "source": "the PEMA photo of January 2021 as fetched and after the true-ortho step, beside the 2024 LiDAR's heights above the ground: output/media_borough/audit/phaseB2c/integrate-ground/pictures/f01_gone_641921481.png (in frame_08_04 at 463, 838)",
+      "reviewed": "2026-11-24"
+    },
+    {
+      "id": "gone building, footprint 469064718",
+      "area": "media_borough",
+      "lonlat": [
+        -75.382439,
+        39.913661
+      ],
+      "footprint": 469064718,
+      "buffer_m": 2.0,
+      "reason": "The photo shows a tan flat roof of 216 m2. The 2024 LiDAR shows two newer buildings on the lot, to the west of the footprint and over its east side, and open ground between them (19 % of the footprint's cells hold anything 2 m up, all of it theirs): the old building is gone, and its roof's picture lies on the ground between and around the new ones (review G-10).",
+      "source": "the PEMA photo of January 2021 as fetched and after the true-ortho step, beside the 2024 LiDAR's heights above the ground: output/media_borough/audit/phaseB2c/integrate-ground/pictures/f01_gone_469064718.png (in frame_08_04 at 220, 38)",
+      "reviewed": "2026-11-24"
+    }
+  ]
+}

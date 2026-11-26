@@ -30,7 +30,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from pixelphilly.projection import REPO_ROOT
+from pixelmedia.projection import REPO_ROOT
 
 # Pyramid lives in a script whose name starts with a digit, so load it by path
 _spec = importlib.util.spec_from_file_location("flyover", REPO_ROOT / "scripts" / "29_flyover.py")
@@ -53,7 +53,7 @@ def center(pyr, spec):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--area", default="philly")
+    ap.add_argument("--area", default="media")
     ap.add_argument("--version", default="v18")
     args = ap.parse_args()
 

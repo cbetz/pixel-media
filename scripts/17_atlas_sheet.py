@@ -18,7 +18,7 @@ from datetime import date
 
 from PIL import Image, ImageDraw
 
-from pixelphilly.projection import REPO_ROOT, area_dir, area_setup, load_config
+from pixelmedia.projection import REPO_ROOT, area_dir, area_setup, load_config
 
 SPOTS = ["cityhall", "artmuseum", "30thst", "cathedral", "indhall", "franklinfield", "linc", "cbp", "pennslanding"]
 CROP = 1280

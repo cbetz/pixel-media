@@ -1,8 +1,9 @@
 """Draw the vehicle sprites for the live transit layer (viewer/transit.js).
 
 Each vehicle is a box at its real size, projected with the map's own camera
-(pixelphilly.projection.IsoCamera: the same bearing, 45° tilt and 0.293 m per
-pixel as every map frame), so a bus has the map's angle and scale exactly.
+(pixelmedia.projection.IsoCamera from the default area's config: the same
+bearing, 45° tilt and 0.293 m per pixel as every map frame), so a bus has
+the map's angle and scale exactly.
 Boxes are filled without antialiasing and outlined in dark pixels, like the
 map's pixel art. They are drawn at 72 compass headings (every 5°); the
 viewer works out each car's compass bearing on the ground and picks the
@@ -10,14 +11,20 @@ closest.
 
 Sizes are approximate published dimensions (meters), rounded:
 - bus: New Flyer 40 ft (12.2 x 2.6 x 3.2), SEPTA white with blue and red bands
-- trolley: Kawasaki LRV (15.2 x 2.6 x 3.4), cream with red and blue bands
-- el: M-4 car (16.8 x 2.8 x 3.7), stainless with a Market-Frankford blue band
+- trolley: Kawasaki LRV (15.2 x 2.6 x 3.4), cream with red and blue bands.
+  This is the original project's car, the one that runs on Philadelphia's
+  city trolley lines. The cars on the line through Media (route D1, long
+  name "Route 101") are another model; its size and colors are not in this
+  repository, so the sprite's look is left as it came until somebody looks
+  them up.
 - rail: Silverliner IV car (25.9 x 3.2 x 4.4), stainless with red and blue bands
+The original project's fourth kind, the Market-Frankford El's car, is gone:
+that line does not come near this map.
 Trains are drawn one car at a time: the viewer lays cars out in ground meters
 along the track, each facing along the chord between its two trucks
 (TRUCKS), so they bend through curves the way real cars do.
 
-Output: output/philly/transit/sprites.png and sprites.json:
+Output: output/media/transit/sprites.png and sprites.json:
   {"ground_to_px": [[..], [..]], "kinds": {kind: {"cars": n, "length_m": .., "gap_m": ..,
    "trucks": [front, rear], "sprites": [{"bearing", "angle", "len_px", "x", "y", "w", "h", "ax", "ay"}]}}}
   ground_to_px: map px = matrix @ (east m, north m) at ground level, the
@@ -27,7 +34,9 @@ Output: output/philly/transit/sprites.png and sprites.json:
   len_px: the car's length on screen along that direction; (ax, ay): where
   the car's ground center sits inside its cell.
 
-Usage: uv run python scripts/37_vehicle_sprites.py
+A second run gives the same two files, byte for byte.
+
+Usage: .venv/bin/python scripts/37_vehicle_sprites.py
 """
 
 import json
@@ -36,9 +45,9 @@ import math
 import numpy as np
 from PIL import Image, ImageDraw
 
-from pixelphilly.projection import REPO_ROOT, IsoCamera, load_config
+from pixelmedia.projection import REPO_ROOT, IsoCamera, load_config
 
-OUT = REPO_ROOT / "output" / "philly" / "transit"
+OUT = REPO_ROOT / "output" / "media" / "transit"
 # 72 headings (5° apart): a vehicle is never more than 2.5° off its road. With
 # 16, it could be 11° off, which looked slanted on the city's streets (Nov. 14)
 HEADINGS = 72
@@ -51,15 +60,13 @@ VEHICLES = {
                 bands=[(0.12, 0.22, (200, 16, 46)), (0.22, 0.34, (34, 84, 160))], window=(52, 62, 76)),
     "trolley": dict(size=(15.2, 2.6, 3.4), cars=1, body=(232, 226, 206), roof=(196, 196, 190),
                     bands=[(0.14, 0.24, (34, 84, 160)), (0.24, 0.32, (200, 16, 46))], window=(52, 62, 76)),
-    "el": dict(size=(16.8, 2.8, 3.7), cars=6, body=(186, 192, 198), roof=(150, 156, 162),
-               bands=[(0.30, 0.40, (0, 151, 214))], window=(44, 54, 66)),
     "rail": dict(size=(25.9, 3.2, 4.4), cars=4, body=(190, 194, 198), roof=(140, 146, 152),
                  bands=[(0.26, 0.31, (200, 16, 46)), (0.31, 0.36, (34, 84, 160))], window=(44, 54, 66)),
 }
 OUTLINE = (34, 30, 38)
 # Truck (or axle) positions as fractions of length from the front, approximate:
 # bus axles sit near the ends' overhangs; rail cars' trucks about 15% in
-TRUCKS = {"bus": [0.2, 0.75], "trolley": [0.2, 0.8], "el": [0.15, 0.85], "rail": [0.15, 0.85]}
+TRUCKS = {"bus": [0.2, 0.75], "trolley": [0.2, 0.8], "rail": [0.15, 0.85]}
 
 
 def shade(c, k):
@@ -180,12 +187,13 @@ def build(cam):
     return sheet, meta
 
 
-def main():
-    cam = IsoCamera.from_config(load_config("south_lidar"))
+def main(out=OUT):
+    # The default area's camera (PM_AREA, else Media Borough): the one every frame of the map was rendered with
+    cam = IsoCamera.from_config(load_config())
     sheet, meta = build(cam)
-    OUT.mkdir(parents=True, exist_ok=True)
-    sheet.save(OUT / "sprites.png", optimize=True)
-    (OUT / "sprites.json").write_text(json.dumps(meta, indent=1) + "\n")
+    out.mkdir(parents=True, exist_ok=True)
+    sheet.save(out / "sprites.png", optimize=True)
+    (out / "sprites.json").write_text(json.dumps(meta, indent=1) + "\n")
     print(f"sprites.png {sheet.width} x {sheet.height}, {len(VEHICLES) * HEADINGS} sprites")
 
 

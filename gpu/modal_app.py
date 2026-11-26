@@ -57,10 +57,10 @@ LIGHTNING_SCHEDULER = {
 WEIGHTS_DIR = "/weights"
 GPU = "H100"
 
-app = modal.App("pixel-philly")
-weights = modal.Volume.from_name("pp-weights", create_if_missing=True)
+app = modal.App("pixel-media")
+weights = modal.Volume.from_name("pm-weights", create_if_missing=True)
 # Trained style LoRAs (written by gpu/train_app.py)
-runs = modal.Volume.from_name("pp-runs", create_if_missing=True)
+runs = modal.Volume.from_name("pm-runs", create_if_missing=True)
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
@@ -78,7 +78,7 @@ image = (
         "numpy",
     )
     .env({"HF_HOME": f"{WEIGHTS_DIR}/hf"})
-    .add_local_python_source("pixelphilly")
+    .add_local_python_source("pixelmedia")
 )
 
 
@@ -112,6 +112,8 @@ def check_env() -> dict:
     FlowMatchEulerDiscreteScheduler.from_pretrained(f"{path}/scheduler")
     out = {p: md.version(p) for p in ("torch", "torchvision", "diffusers", "transformers", "peft")}
     out["known_band"] = _known_band_smoke()
+    out["inside_windows"] = _inside_windows_smoke()
+    out["context_windows"] = _context_windows_smoke()
     out["multi_image"] = _multi_image_smoke()
     out["landmark_window"] = _landmark_window_smoke()
     return out
@@ -122,13 +124,13 @@ def _landmark_window_smoke() -> dict:
     window, on a CPU with zero tensors (no weights): a reference of any
     aspect ratio packs to as many tokens as its img_shapes entry says, and
     the condition sequence [reference, render] matches img_shapes[1:]. Also
-    imports pixelphilly.landmarks inside the image."""
+    imports pixelmedia.landmarks inside the image."""
     import torch
     from diffusers import QwenImageEditPlusPipeline
     from diffusers.pipelines.qwenimage.pipeline_qwenimage_edit_plus import VAE_IMAGE_SIZE, calculate_dimensions
 
-    from pixelphilly.landmarks import landmark_windows
-    from pixelphilly.windows import WIN, two_grids
+    from pixelmedia.landmarks import landmark_windows
+    from pixelmedia.windows import WIN, two_grids
 
     C = 16
     pack = QwenImageEditPlusPipeline._pack_latents
@@ -172,9 +174,9 @@ def _known_band_smoke() -> dict:
     import numpy as np
     import torch
 
-    from pixelphilly.joint_sampler import joint_denoise
-    from pixelphilly.regions import known_mask, repair_mask
-    from pixelphilly.windows import active_grids, two_grids
+    from pixelmedia.joint_sampler import joint_denoise
+    from pixelmedia.regions import known_mask, repair_mask
+    from pixelmedia.windows import active_grids, two_grids
 
     cell, win, C = 64, 128, 4
     frames = [{"name": f"f{c}{r}", "col": c, "row": r} for r in range(2) for c in range(3)]
@@ -208,6 +210,29 @@ def _known_band_smoke() -> dict:
             "ramp_levels": int(len(np.unique(mask[(mask > 0) & (mask < 1)])))}
 
 
+def _inside_windows_smoke() -> dict:
+    """The windows="inside" path of AreaSampler.joint_volume on a toy canvas
+    with empty cells and a toy predictor (no model): the layout, its weights
+    and the decode tile (pixelmedia.joint_canvas.inside_smoke, which raises
+    if a window or a tile reads an empty cell). Its answer at launch shows
+    that the deployed code has them."""
+    from pixelmedia.joint_canvas import inside_smoke
+
+    return inside_smoke()
+
+
+def _context_windows_smoke() -> dict:
+    """The windows="context" path of AreaSampler.joint_volume on a toy
+    canvas that shifts, with a toy predictor (no model): the ring of context
+    cells, its mirror fill, the grids, the frames' starting noise and the
+    decode tile (pixelmedia.joint_canvas.context_smoke, which raises if one
+    of them is not as the layout needs it). Its answer at launch shows that
+    the deployed code has them."""
+    from pixelmedia.joint_canvas import context_smoke
+
+    return context_smoke()
+
+
 class _QwenBase:
     """Model loading and adapter switching shared by the GPU classes. A plain
     base class: Modal can't subclass a class it has already decorated."""
@@ -233,7 +258,7 @@ class _QwenBase:
 
     def _configure(self, lightning: str | None, style: dict | None = None):
         """Choose adapters and scheduler. style = {"path": LoRA file in the
-        pp-runs Volume, "scale": weight}."""
+        pm-runs Volume, "scale": weight}."""
         names, scales = [], []
         if style:
             runs.reload()
@@ -328,7 +353,7 @@ class Editor(_QwenBase):
         """Denoise a whole render (any size, multiple of 16 px) as ONE latent.
 
         mode "joint": overlapping 1,024 px windows on two alternating grids,
-        blended with tent weights (pixelphilly.joint_sampler, tested on CPU).
+        blended with tent weights (pixelmedia.joint_sampler, tested on CPU).
         mode "independent": non-overlapping `tile`-latent tiles denoised
         separately, the stitched baseline used to prove the seam metric works.
 
@@ -344,8 +369,8 @@ class Editor(_QwenBase):
         )
         from PIL import Image
 
-        from pixelphilly.joint_sampler import independent_tiles, joint_denoise
-        from pixelphilly.windows import WIN, two_grids
+        from pixelmedia.joint_sampler import independent_tiles, joint_denoise
+        from pixelmedia.windows import WIN, two_grids
 
         torch = self.torch
         pipe = self.pipe
@@ -477,18 +502,25 @@ class Editor(_QwenBase):
         }
 
 
+# max_containers=1: two drawings started at once wait in line on one H100
+# instead of renting two
 @app.cls(image=image, gpu=GPU, volumes={WEIGHTS_DIR: weights, "/runs": runs}, timeout=4 * 3600,
-         memory=65536, scaledown_window=60)
+         memory=65536, scaledown_window=60, max_containers=1)
 class AreaSampler(_QwenBase):
     """Joint denoising for areas too big to pass around as one PNG.
 
-    Inputs and outputs live in the pp-runs Volume:
+    Inputs and outputs live in the pm-runs Volume:
       /runs/areas/<area>/renders/<frame>.png            (uploaded by 15_joint_sample.py)
       /runs/areas/<area>/joint/<name>/latent.pt         (saved BEFORE decoding)
       /runs/areas/<area>/joint/<name>/frames/<frame>.png
     Only windows touching kept frames run (clipped areas leave about half the
     rectangular canvas empty). Each frame is decoded on its own with a
-    128 px halo, so decode memory doesn't grow with the area.
+    128 px halo, so decode memory doesn't grow with the area. With
+    windows="inside" neither a window nor a halo reaches into a cell without
+    a frame (joint_volume). With windows="context" the frames are drawn
+    together with a ring of context cells, whose pictures go to
+      /runs/areas/<area>/joint/<name>/context/<cell>.png
+    and never among the frames.
     """
 
     @modal.method()
@@ -496,21 +528,54 @@ class AreaSampler(_QwenBase):
                      steps: int, cfg: float, seed: int, lightning: str | None = None,
                      style: dict | None = None, known_frames: list[str] | None = None,
                      known_ramp_cells: int = 0, repair_width_px: int = 200,
-                     repair_sigma: float = 0.6, landmarks: dict | None = None) -> dict:
-        """known_frames: names (in `frames`) whose drawn pixels are already
+                     repair_sigma: float = 0.6, landmarks: dict | None = None,
+                     windows: str = "touching", save_context: bool = True) -> dict:
+        """windows: what the sampler does with lattice cells that hold no
+        frame (pixelmedia.joint_canvas). "touching", the default and the way
+        every drawing up to Media's first (Nov. 25, 2026) was made: each
+        regular window that touches a frame runs, so along a ragged rim
+        windows hang over empty cells, black in their conditioning, and the
+        decode halo reads those cells. "inside": no window holds any part of
+        an empty cell (pixelmedia.windows.inside_grids, checked before the
+        first encode), window sides and decode halos end there as at the
+        canvas edge, and the empty cells' latents are never read. "context":
+        the canvas grows by one ring of context cells round the frames
+        (pixelmedia.joint_canvas.context_cells: every cell without a frame
+        among the eight neighbours of a frame), filled with the mirrored
+        renders of the frames beside them before any window crop is cut, and
+        frames and ring are drawn together by the "inside" rules; every
+        window that touches a frame is then a regular one with full ramps,
+        and every frame decodes with a drawn halo on all sides. The frames
+        start from the noise they had without the ring, and only they are
+        returned. The result also names canvas_px (with the ring),
+        canvas_shift_cells ([rows, columns] the frames moved on the canvas:
+        one where a frame lies in row or column 0), context_cells,
+        context_fill, windows_touching_frames_per_grid and context_frames.
+        "inside" and "context" are not built for known_frames or landmarks:
+        those raise at once.
+
+        save_context (windows="context" only): also decode the context cells
+        into <out>/context/, to see what the model made of the mirror. They
+        are never written among the frames, and a fault while making or
+        committing them is reported in the result (context_error) instead of
+        failing a drawing whose frames are already saved. context_frames
+        names the pictures a Volume commit has taken, so none after a commit
+        that failed.
+
+        known_frames: names (in `frames`) whose drawn pixels are already
         final, from a neighboring area drawn earlier (uploaded by
         15_joint_sample.py --known-area to <out>/known/<frame>.png). They are
         VAE-encoded to the latent the decoder turns back into that drawing
         and held there by joint_denoise(known=...), with a mask of 1 on
         their cells ramping to 0 over known_ramp_cells into the new frames
-        (pixelphilly.regions.known_mask). Their render is still the edit
+        (pixelmedia.regions.known_mask). Their render is still the edit
         model's conditioning, like every other frame. Only the other frames
         are decoded and returned, so the old area's pixels stay
         authoritative.
 
         Repair pass (with known frames and repair_width_px > 0): after the
         main denoise, the new frames' cells within repair_width_px of a known
-        cell (pixelphilly.regions.repair_mask) are re-noised to the schedule
+        cell (pixelmedia.regions.repair_mask) are re-noised to the schedule
         step nearest repair_sigma with fresh noise (seed + 1) and redrawn with
         the rest of the schedule, everything else held exactly as drawn, so
         the strip is redrawn seeing both finished sides (tiny.london's repair
@@ -526,7 +591,13 @@ class AreaSampler(_QwenBase):
         render], as QwenImageEditPlusPipeline does. Reference encodings are
         computed once per landmark. Every other window is conditioned
         exactly as without landmarks. Windows come from
-        pixelphilly.landmarks.plan (15_joint_sample.py --landmarks)."""
+        pixelmedia.landmarks.plan (15_joint_sample.py --landmarks)."""
+        from pixelmedia.joint_canvas import (CONTEXT, EMPTY, cell_map, check_layout, context_cells, context_frames,
+                                             context_grids, context_noise, decode_tile, fill_context, latent_active,
+                                             windows_touching)
+
+        check_layout(windows, known_frames, landmarks)  # before anything is read or encoded
+
         import os
 
         import numpy as np
@@ -538,9 +609,9 @@ class AreaSampler(_QwenBase):
         )
         from PIL import Image
 
-        from pixelphilly.joint_sampler import joint_denoise
-        from pixelphilly.regions import known_mask, repair_mask, repair_step
-        from pixelphilly.windows import WIN, active_grids, two_grids
+        from pixelmedia.joint_sampler import joint_denoise
+        from pixelmedia.regions import known_mask, repair_mask, repair_step
+        from pixelmedia.windows import WIN, active_grids, check_inside, inside_grids, two_grids
 
         Image.MAX_IMAGE_PIXELS = None
         known_frames = list(known_frames or [])
@@ -557,16 +628,38 @@ class AreaSampler(_QwenBase):
         os.makedirs(f"{out}/frames", exist_ok=True)
         cols = max(f["col"] for f in frames) + 1
         rows = max(f["row"] for f in frames) + 1
+        cell = frame_px // 8
+        top = left = 0  # cells the frames move by on the canvas: only a "context" canvas can grow at its origin
+        if windows == "context":
+            lh0, lw0 = rows * cell, cols * cell  # the canvas without the ring: its noise is where the frames start
+            kind, (top, left) = context_cells(cell_map(frames))
+            rows, cols = kind.shape
         W, H = cols * frame_px, rows * frame_px
         lw, lh = W // 8, H // 8
-        cell = frame_px // 8
         canvas = np.zeros((H, W, 3), np.uint8)
         active = np.zeros((lh, lw), bool)
         for f in frames:
-            canvas[f["row"] * frame_px:(f["row"] + 1) * frame_px, f["col"] * frame_px:(f["col"] + 1) * frame_px] = \
+            r, c = f["row"] + top, f["col"] + left
+            canvas[r * frame_px:(r + 1) * frame_px, c * frame_px:(c + 1) * frame_px] = \
                 np.asarray(Image.open(f"{src}/{f['name']}.png").convert("RGB"))
-            active[f["row"] * cell:(f["row"] + 1) * cell, f["col"] * cell:(f["col"] + 1) * cell] = True
-        grids = active_grids(two_grids(lh, lw), active)
+            active[r * cell:(r + 1) * cell, c * cell:(c + 1) * cell] = True
+        grids = two_grids(lh, lw)
+        if windows == "context":
+            # The ring holds the mirrored renders from here on: every window crop below is cut after this
+            fill_context(canvas, kind, frame_px)
+            on_frames, cells = active, kind != EMPTY
+            # Frames and ring are drawn alike; only an EMPTY cell is neither read nor written
+            active = latent_active(cells, cell)
+            grids = context_grids(kind, cell, (top, left))
+            check_inside(grids, active)
+        elif windows == "inside":
+            cells = cell_map(frames)
+            grids = inside_grids(grids, cells, cell)
+            # A window's crop below is canvas[y * 8:(y + WIN) * 8, x * 8:(x + WIN) * 8]: none may hold a
+            # pixel of a cell without a frame
+            check_inside(grids, active)
+        else:
+            grids = active_grids(grids, active)
         keys = sorted({k for g in grids for k in g})
         C = pipe.transformer.config.in_channels // 4
 
@@ -671,10 +764,17 @@ class AreaSampler(_QwenBase):
             known = (x0_known, kmask)
         t_encode = time.time() - t_start
 
-        noise = torch.randn((C, lh, lw), generator=torch.Generator(dev).manual_seed(seed), device=dev,
-                            dtype=torch.float32)
+        if windows == "context":
+            # The canvas without the ring first, by the call below, then the larger one from the same
+            # generator: every frame starts from the noise it had in the drawings without a ring
+            gen = torch.Generator(dev).manual_seed(seed)
+            noise = context_noise(lambda shape: torch.randn(shape, generator=gen, device=dev, dtype=torch.float32),
+                                  C, (lh0, lw0), (lh, lw), (top * cell, left * cell))
+        else:
+            noise = torch.randn((C, lh, lw), generator=torch.Generator(dev).manual_seed(seed), device=dev,
+                                dtype=torch.float32)
         latents = joint_denoise(noise, sigmas, grids, predict, WIN, active=torch.from_numpy(active).to(dev),
-                                known=known)
+                                known=known, inside=windows in ("inside", "context"))
         t_denoise = time.time() - t_start - t_encode
         main_forwards = forwards["n"]
 
@@ -706,20 +806,59 @@ class AreaSampler(_QwenBase):
         halo = 16  # latent cells = 128 px of overlap so frame edges decode with context
         pipe.vae.disable_tiling()
         decoded = [f for f in frames if f["name"] not in set(known_frames)]
+
+        def save_cell(tile, ty, tx, path):
+            """Decode a latent tile and save the cell that starts at (ty, tx) of it."""
+            lat = tile.unsqueeze(0).unsqueeze(2).to(pipe.vae.dtype)
+            lat = lat / std.to(lat) + mean.to(lat)
+            img = pipe.vae.decode(lat, return_dict=False)[0][:, :, 0]
+            pil = pipe.image_processor.postprocess(img, output_type="pil")[0]
+            oy, ox = ty * 8, tx * 8
+            pil.crop((ox, oy, ox + frame_px, oy + frame_px)).save(path)
+
         with torch.no_grad():
             for f in decoded:
                 y0, x0 = f["row"] * cell, f["col"] * cell
-                ya, xa = max(0, y0 - halo), max(0, x0 - halo)
-                yb, xb = min(lh, y0 + cell + halo), min(lw, x0 + cell + halo)
-                lat = latents[:, ya:yb, xa:xb].unsqueeze(0).unsqueeze(2).to(pipe.vae.dtype)
-                lat = lat / std.to(lat) + mean.to(lat)
-                img = pipe.vae.decode(lat, return_dict=False)[0][:, :, 0]
-                pil = pipe.image_processor.postprocess(img, output_type="pil")[0]
-                oy, ox = (y0 - ya) * 8, (x0 - xa) * 8
-                pil.crop((ox, oy, ox + frame_px, oy + frame_px)).save(f"{out}/frames/{f['name']}.png")
+                if windows in ("inside", "context"):
+                    # The halo only towards frames (with "context": and the ring, so on every side of a
+                    # frame): an empty cell holds noise that was never stepped
+                    tile, ty, tx = decode_tile(latents, f["row"] + top, f["col"] + left, cells, cell, halo)
+                else:
+                    ya, xa = max(0, y0 - halo), max(0, x0 - halo)
+                    yb, xb = min(lh, y0 + cell + halo), min(lw, x0 + cell + halo)
+                    tile, ty, tx = latents[:, ya:yb, xa:xb], y0 - ya, x0 - xa
+                save_cell(tile, ty, tx, f"{out}/frames/{f['name']}.png")
         runs.commit()
+        context = {}
+        if windows == "context":
+            context = {"canvas_shift_cells": [top, left], "context_cells": int((kind == CONTEXT).sum()),
+                       "context_fill": "mirror", "windows_touching_frames_per_grid": windows_touching(grids, on_frames),
+                       "context_frames": []}
+            if save_context:
+                # What the model made of the mirror, for the eye only: beside the frames' folder, never in
+                # it. The frames are saved and committed: a fault here, the commit's own too, is reported
+                # and the drawing stands
+                made = []
+                try:
+                    os.makedirs(f"{out}/context", exist_ok=True)
+                    try:
+                        with torch.no_grad():
+                            for f in context_frames(kind, (top, left)):
+                                tile, ty, tx = decode_tile(latents, f["row"] + top, f["col"] + left, cells, cell, halo)
+                                save_cell(tile, ty, tx, f"{out}/context/{f['name']}.png")
+                                made.append(f["name"])
+                    finally:
+                        # After a fault too, for the pictures made before it. The collect reads every
+                        # listed picture from the Volume, so none is listed that this commit did not take
+                        runs.commit()
+                        context["context_frames"] = made
+                except Exception as e:
+                    context["context_error"] = f"{type(e).__name__}: {e}"
         return {
-            "area": area, "name": name, "frames": len(frames), "canvas_px": [W, H],
+            # the model by its repository name: the run's record is where the map's pages read it
+            "model": BASE_REPO,
+            "area": area, "name": name, "frames": len(frames), "canvas_px": [W, H], "window_layout": windows,
+            **context,
             "decoded_frames": [f["name"] for f in decoded], "known_frames": len(known_frames),
             "known_ramp_cells": known_ramp_cells if known_frames else None,
             "main_forwards": main_forwards, "repair": repair,

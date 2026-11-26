@@ -4,7 +4,7 @@ import importlib.util
 
 import numpy as np
 
-from pixelphilly.projection import REPO_ROOT
+from pixelmedia.projection import REPO_ROOT
 
 spec = importlib.util.spec_from_file_location("align", REPO_ROOT / "scripts" / "09_check_alignment.py")
 align = importlib.util.module_from_spec(spec)

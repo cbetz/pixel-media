@@ -1,28 +1,33 @@
-"""viewer/transit_core.js: snapping, motion, the El timetable, sprite choice.
+"""viewer/transit_core.js: snapping, motion, sprite choice, the status line's words.
 
 Runs the module in Chromium (Playwright), as tests/test_viewer.py does for
-projection.js."""
+projection.js. The layer in the page (viewer/transit.js: what it asks for,
+what it draws, where it is on) is tested in tests/test_viewer.py."""
 
 import json
+import re
 
 import pytest
 
-from pixelphilly.projection import REPO_ROOT
+from pixelmedia.projection import REPO_ROOT
+
+CORE = REPO_ROOT / "viewer" / "transit_core.js"
 
 
 @pytest.fixture(scope="module")
 def js():
     from playwright.sync_api import sync_playwright
 
-    src = (REPO_ROOT / "viewer" / "transit_core.js").read_text()
+    src = CORE.read_text()
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page()
         page.set_content("<html></html>")
         page.add_script_tag(content=src + "\nwindow.T = { prepareShape, pointAt, projectOnto, snap, inTunnel, positionOf,"
-                                          " planMove, motionAt, nyClock, servicesFor, elTrains, pickByBearing, carLayout,"
+                                          " planMove, motionAt, pickByBearing, carLayout,"
                                           " pointInPolygon, describe, invert2, pxToGround, bearingOf, mToPx, pxToM, lengthM, onRoute,"
-                                          " RAIL_SNAP_PX, trackCars, isPlaceholder, extendBack, hiddenByTree }; window.__ready = true;", type="module")
+                                          " RAIL_SNAP_PX, trackCars, extendBack, hiddenByTree, statusText, clockText, STALE_S };"
+                                          " window.__ready = true;", type="module")
         page.wait_for_function("window.__ready === true")
 
         def run(expr, arg=None):
@@ -78,73 +83,115 @@ def test_long_moves_jump(js):
     assert got == "jump"
 
 
-SCHEDULE = {
-    "patterns": [{"shape": "S", "stops": [[0, 0.0], [120, 1000.0], [240, 1500.0]]}],
-    "trips": [[0, 8 * 3600, "SA"], [0, 24 * 3600 + 59 * 60, "SA"]],
-    "services": {"20261114": ["SA"], "20261115": ["SU"], "20261121": ["SA"]},
-}
-
-
-def _at(js, iso):
-    return js("const r = T.elTrains(arg.s, new Date(arg.t)); return r;", {"s": SCHEDULE, "t": iso})
-
-
-def test_el_train_at_scheduled_stop_and_between(js):
-    # 8:02 a.m. EST = 13:02 UTC: at the second stop; 8:01 halfway to it
-    got = _at(js, "2026-11-14T13:02:00Z")
-    assert [t["along"] for t in got["trains"]] == [pytest.approx(1000.0)]
-    got = _at(js, "2026-11-14T13:01:00Z")
-    assert got["trains"][0]["along"] == pytest.approx(500.0)
-    assert _at(js, "2026-11-14T13:10:00Z")["trains"] == []  # the trip is over
-
-
-def test_el_trip_past_midnight_runs_on_the_next_calendar_day(js):
-    # Saturday's 24:59 trip is at 12:59 a.m. Sunday (05:59 UTC) and one minute later halfway
-    got = _at(js, "2026-11-15T06:00:00Z")
-    assert len(got["trains"]) == 1 and got["trains"][0]["along"] == pytest.approx(500.0)
-
-
-def test_el_falls_back_past_the_end_of_the_timetable(js):
-    # Saturday, Jan. 2, 2027 isn't in the timetable: use its last Saturday (Nov. 21)
-    got = _at(js, "2027-01-02T13:01:00Z")
-    assert got["fallback"] == "20261121" and len(got["trains"]) == 1
-
-
-def test_ny_clock_handles_daylight_time(js):
-    # 4 a.m. UTC on July 1 is midnight in Philadelphia (EDT, UTC-4)
-    got = js("return T.nyClock(new Date('2026-07-01T04:00:00Z'));")
-    assert got == {"ymd": "20260701", "secs": 0}
-
-
 def test_point_in_polygon(js):
     sq = [0, 0, 10, 0, 10, 10, 0, 10]
     assert js("return [T.pointInPolygon(arg, 5, 5), T.pointInPolygon(arg, 15, 5)];", sq) == [True, False]
 
 
 def test_describe(js):
-    got = js("return [T.describe({kind: 'bus', route: '23', dest: 'Center City', late: 3}),"
-             " T.describe({kind: 'trolley', route: 'T1', dest: '13th St', late: -2}),"
-             " T.describe({kind: 'rail', line: 'Trenton', id: '1715', dest: 'Trenton', late: 0}),"
-             " T.describe({kind: 'bus', route: '17', dest: '', late: null})];")
-    assert got == ["Route 23 bus to Center City, 3 min. late", "Route T1 trolley to 13th St, 2 min. early",
-                   "Trenton Line train 1715 to Trenton, on time", "Route 17 bus"]
+    got = js("return [T.describe({kind: 'bus', route: '110', dest: '69th St Transit Center', late: 3}),"
+             " T.describe({kind: 'trolley', route: 'D1', dest: 'Media', late: -1}),"
+             " T.describe({kind: 'rail', line: 'Media/Wawa', id: '3723', dest: 'Wawa', late: 0}),"
+             " T.describe({kind: 'bus', route: '118', dest: '', late: null})];")
+    assert got == ["Route 110 bus to 69th St Transit Center, 3 min. late", "Route D1 trolley to Media, 1 min. early",
+                   "Media/Wawa Line train 3723 to Wawa, on time", "Route 118 bus"]
+    # A vehicle of the made-up replay says that it is one, after the same words. And no kind has words of
+    # its own any more: the parent's elevated line had a sentence that named it (D2: this town has none)
+    got = js("return [T.describe({kind: 'trolley', route: 'D1', dest: 'Media', late: 4}, true),"
+             " T.describe({kind: 'el', route: 'L1', dest: '', late: null})];")
+    assert got == ["Route D1 trolley to Media, 4 min. late (made up for a try-out, not a real vehicle)", "Route L1 bus"]
 
 
-def test_real_el_schedule_has_trains_on_a_weekday_afternoon(js):
-    path = REPO_ROOT / "output" / "philly" / "transit" / "v202611010" / "el_schedule.json"
-    if not path.exists():
+def test_nothing_of_the_parents_elevated_line_or_its_timetable_is_left():
+    # D2. The timetable trains, their clock and the placeholder point of the parent's downtown station are
+    # gone from the module, not switched off in it
+    src = CORE.read_text()
+    exported = set(re.findall(r"^export (?:function|const) (\w+)", src, re.M))
+    assert not exported & {"elTrains", "servicesFor", "nyClock", "isPlaceholder", "PLACEHOLDER"}, exported
+    for gone in ("el_schedule", "Market-Frankford", "scheduled position", "Suburban Station", "30th Street"):
+        assert gone not in src, gone
+    layer = (REPO_ROOT / "viewer" / "transit.js").read_text()
+    for gone in ("el_schedule", "elTrains", "\"L1\"", "kinds.el", "isPlaceholder", "schedule"):
+        assert gone not in layer, gone
+
+
+# --- the status line (D9: a town with one trolley, and sometimes none) ---------------------------
+# 9:41:20 p.m. EST on Nov. 25, 2026
+FETCHED = 1795660880
+
+
+def _status(js, **state):
+    return js("return T.statusText(arg);", {"nowS": FETCHED + 20, **state})
+
+
+def test_status_line_counts_the_vehicles_on_the_map_and_says_when_there_are_none(js):
+    assert js("return [T.clockText(arg), T.clockText(arg - 12 * 3600), T.STALE_S];", FETCHED) == ["9:41 p.m.", "9:41 a.m.", 120]
+    # the empty town: a good file with nobody in it reads as a sentence, not as a fault
+    assert _status(js, fetched=FETCHED, count=0) == "No SEPTA vehicles on the map right now; updated at 9:41 p.m."
+    assert _status(js, fetched=FETCHED, count=1) == "One SEPTA vehicle on the map; updated at 9:41 p.m."
+    assert _status(js, fetched=FETCHED, count=4) == "Four SEPTA vehicles on the map; updated at 9:41 p.m."
+    assert _status(js, fetched=FETCHED, count=12) == "12 SEPTA vehicles on the map; updated at 9:41 p.m."
+    # no seconds (the line is read out when it changes, and a file comes every 15 s), no second period
+    # after "p.m.", and no word of the parent's timetable trains
+    for count in (0, 1, 4):
+        said = _status(js, fetched=FETCHED, count=count)
+        assert said.endswith("p.m.") and not said.endswith("..") and ":20" not in said and "El " not in said
+
+
+def test_status_line_before_the_first_file_when_it_is_missing_and_when_it_is_stale(js):
+    assert _status(js, fetched=0) == "Loading live transit…"
+    assert _status(js, fetched=0, failed=True) == "Live transit is unavailable right now."
+    # a file older than two minutes: the count is not given, the vehicles may be anywhere by now
+    stale = "SEPTA's live data hasn't updated since 9:41 p.m.; vehicles may be out of date."
+    assert _status(js, fetched=FETCHED, count=3, nowS=FETCHED + 121) == stale
+    assert _status(js, fetched=FETCHED, count=3, nowS=FETCHED + 120) == "Three SEPTA vehicles on the map; updated at 9:41 p.m."
+    # the file went missing after it had been read: the last one stands until it is stale
+    assert _status(js, fetched=FETCHED, count=3, failed=True) == "Three SEPTA vehicles on the map; updated at 9:41 p.m."
+    assert _status(js, fetched=FETCHED, count=3, failed=True, nowS=FETCHED + 500) == stale
+
+
+def test_status_line_says_that_made_up_vehicles_are_made_up(js):
+    # scripts/38b_live_replay.py marks its file; the line never calls those vehicles SEPTA's
+    said = [_status(js, fetched=FETCHED, count=4, madeUp=True), _status(js, fetched=FETCHED, count=0, madeUp=True),
+            _status(js, fetched=FETCHED, count=4, madeUp=True, nowS=FETCHED + 300)]
+    assert said == ["Made-up vehicles for a try-out, not SEPTA's: four on the map; updated at 9:41 p.m.",
+                    "Made-up vehicles for a try-out, not SEPTA's: none on the map right now; updated at 9:41 p.m.",
+                    "Made-up vehicles for a try-out, not SEPTA's: the replay has not moved since 9:41 p.m."]
+    assert not [s for s in said if "SEPTA vehicle" in s or "SEPTA's live data" in s]
+
+
+# --- the files the layer reads, where they have been built on this machine --------------------------
+TRANSIT = REPO_ROOT / "output" / "media" / "transit"
+
+
+def test_built_files_have_what_the_layer_reads(js):
+    release = re.search(r'export const GTFS_RELEASE = "([^"]+)"', (REPO_ROOT / "viewer" / "transit.js").read_text()).group(1)
+    if not (TRANSIT / release / "routes.json").exists() or not (TRANSIT / "sprites.json").exists():
         pytest.skip("transit files not built on this machine")
-    sched = json.loads(path.read_text())
-    # Monday, Nov. 16, 2026, 5 p.m. EST: rush hour, the El runs every few minutes both ways
-    got = js("return T.elTrains(arg.s, new Date('2026-11-16T22:00:00Z'));", {"s": sched})
-    assert got["fallback"] is None
-    assert 15 <= len(got["trains"]) <= 60
+    index = json.loads((TRANSIT / release / "routes.json").read_text())
+    sprites = json.loads((TRANSIT / "sprites.json").read_text())
+    kinds = {r["kind"] for r in index["routes"].values()}
+    assert kinds <= {"bus", "trolley", "rail"} and "D1" in index["routes"] and index["routes"]["D1"]["kind"] == "trolley"
+    assert kinds | {"bus"} <= set(sprites["kinds"]) and "el" not in sprites["kinds"]     # an unknown route is drawn as a bus
+    assert set(index["rail_lines"].values()) <= {r for r, v in index["routes"].items() if v["kind"] == "rail"}
+    for rid in index["routes"]:
+        shapes = json.loads((TRANSIT / release / "routes" / f"{rid}.json").read_text())["shapes"]
+        assert shapes and all(len(sh["pts"]) >= 4 and len(sh["pts"]) % 2 == 0 for sh in shapes), rid
+        assert all(sh.get("tunnels", []) == [] for sh in shapes), "this town has no tunnel"
+    assert not (TRANSIT / release / "el_schedule.json").exists() and not (TRANSIT / release / "routes" / "L1.json").exists()
+    # "city" is drawn ground (D1): the main street's middle and the rail station are on it, the corner of
+    # the canvas no frame covers is not
+    assert len(index["city"]) >= 6 and len(index["city"]) % 2 == 0
+    got = js("return arg.pts.map(([x, y]) => T.pointInPolygon(arg.city, x, y));",
+             {"city": index["city"], "pts": [[3517, 2823], [3976, 4068], [7700, 300], [300, 4800]]})
+    assert got == [True, True, False, False]
+    assert sprites["ground_to_px"] == [pytest.approx(r, abs=1e-6) for r in A]
 
 
 # --- natural layout (Nov. 14 fix: vehicles looked slanted, train cars uneven on curves) ---------
 # The map camera foreshortens: 1 m of ground is 2.4-3.4 map px depending on direction
 # (scripts/37_vehicle_sprites.py "ground_to_px"). Layout must happen in meters.
-A = [[2.00609301, -2.76115015], [-1.952428, -1.41852197]]  # px = A @ (east, north), the v18 camera
+A = [[2.00609301, -2.76115015], [-1.952428, -1.41852197]]  # px = A @ (east, north), the map's camera
 
 
 def _kind(n=72, length=16.8, gap=1.0):
@@ -178,7 +225,7 @@ def test_cars_are_evenly_spaced_in_meters_whatever_the_direction(js):
 
 def test_car_on_a_curve_sits_on_the_chord_between_its_trucks(js):
     import math
-    # A 90-degree arc of radius 50 m (a tight El curve), north then turning east
+    # A 90-degree arc of radius 50 m (a tight curve), north then turning east
     arc = [[50 - 50 * math.cos(math.radians(t)), 50 * math.sin(math.radians(t))] for t in range(0, 91, 3)]
     pts = [[0, -100]] + arc + [[150, 50]]
     got = js(_ground_shape(pts) + "const L = T.lengthM(s); const cars = T.carLayout(s, T.mToPx(s, 100 + 39), arg.kind, 1, inv);"
@@ -289,14 +336,8 @@ def test_a_train_entering_a_tunnel_loses_only_the_cars_inside(js):
     assert got == [330, 230]
 
 
-def test_placeholder_train_position_is_recognized(js):
-    got = js("return [T.isPlaceholder(-75.1677778, 39.9538889), T.isPlaceholder(-75.167778, 39.953889),"
-             " T.isPlaceholder(-75.1660, 39.9530)];")
-    assert got == [True, True, False]
-
-
 def test_a_train_at_the_start_of_its_shape_keeps_its_trailing_cars(js):
-    # Six lines' shapes start at 30th Street. A train there sat at its shape's very start
+    # A shape can start in the middle of the network. A train there sat at its shape's very start
     # and only the lead car was drawn. The shape is extended back along the track that
     # leads into it (another line's shape through the same point, same direction).
     got = js("const lead = T.prepareShape({id: 'IN', pts: [-500, 2, 600, 2], tunnels: [[300, 400]]});"

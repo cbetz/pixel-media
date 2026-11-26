@@ -30,9 +30,9 @@ from datetime import datetime, timezone
 import numpy as np
 from PIL import Image, ImageDraw
 
-from pixelphilly.projection import REPO_ROOT, area_dir, area_setup, load_config
-from pixelphilly.qa import flat_share, registration_shift
-from pixelphilly.water import water_screen_geometry, water_sentence, water_share
+from pixelmedia.projection import REPO_ROOT, area_dir, area_setup, load_config
+from pixelmedia.qa import flat_share, registration_shift
+from pixelmedia.water import water_screen_geometry, water_sentence, water_share
 
 # River, dense blocks (2), Independence Mall, an edge frame, Society Hill
 FRAMES = ["frame_04_01", "frame_02_02", "frame_03_02", "frame_02_03", "frame_00_00", "frame_04_03"]
@@ -123,8 +123,8 @@ def main():
 
     # Cheap CPU check first, so a broken environment fails for a fraction of
     # a cent instead of crash-looping an H100 container
-    print("environment:", modal.Function.from_name("pixel-philly", "check_env").remote())
-    editor = modal.Cls.from_name("pixel-philly", "Editor")()
+    print("environment:", modal.Function.from_name("pixel-media", "check_env").remote())
+    editor = modal.Cls.from_name("pixel-media", "Editor")()
     t0 = time.time()
     results = editor.run.remote(jobs)
     wall = time.time() - t0

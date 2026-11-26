@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from pixelphilly.projection import Frame
-from pixelphilly.regions import known_mask, near_known, rebase, shared_frames
+from pixelmedia.projection import Frame
+from pixelmedia.regions import known_mask, near_known, rebase, shared_frames
 
 
 def _f(col, row, name=None):
@@ -73,7 +73,7 @@ def test_rebase_moves_the_subset_to_the_canvas_corner():
 
 
 def test_repair_mask_strip_is_new_cells_near_known_only():
-    from pixelphilly.regions import repair_mask
+    from pixelmedia.regions import repair_mask
 
     cell, width = 16, 10
     frames = [_f(0, 0, "k"), _f(1, 0, "a"), _f(2, 0, "b"), _f(1, 1, "c")]
@@ -89,14 +89,14 @@ def test_repair_mask_strip_is_new_cells_near_known_only():
 
 
 def test_repair_step_picks_the_sigma_nearest_the_target():
-    from pixelphilly.regions import repair_step
+    from pixelmedia.regions import repair_step
 
     assert repair_step([1.0, 0.9, 0.7, 0.55, 0.3, 0.0], 0.6) == 3
     assert repair_step([1.0, 0.0], 0.6) == 0
 
 
 def test_union_lattice_first_area_wins_and_offsets_line_up():
-    from pixelphilly.regions import union_lattice
+    from pixelmedia.regions import union_lattice
 
     size = 1024
     # South: global cells (0..3, 2..4); North: (1..4, 0..2), overlapping on row 2
@@ -115,8 +115,8 @@ def test_union_lattice_first_area_wins_and_offsets_line_up():
 
 
 def test_check_same_space_refuses_mismatched_areas():
-    from pixelphilly.projection import load_config
-    from pixelphilly.regions import check_same_space
+    from pixelmedia.projection import load_config
+    from pixelmedia.regions import check_same_space
 
     south, north = load_config("south_lidar"), load_config("north_lidar")
     check_same_space([south, north])
@@ -134,8 +134,8 @@ def test_union_tiles_take_the_first_area_and_mask_empty_cells(tmp_path):
     from PIL import Image
     from shapely.geometry import box
 
-    from pixelphilly.projection import REPO_ROOT
-    from pixelphilly.regions import union_lattice
+    from pixelmedia.projection import REPO_ROOT
+    from pixelmedia.regions import union_lattice
 
     spec = importlib.util.spec_from_file_location("build_tiles", REPO_ROOT / "scripts" / "16_build_tiles.py")
     bt = importlib.util.module_from_spec(spec)
@@ -168,8 +168,8 @@ def test_union_sources_use_a_later_areas_band_override(tmp_path):
     import importlib.util
     import json
 
-    from pixelphilly.projection import REPO_ROOT
-    from pixelphilly.regions import union_lattice
+    from pixelmedia.projection import REPO_ROOT
+    from pixelmedia.regions import union_lattice
 
     spec = importlib.util.spec_from_file_location("build_tiles", REPO_ROOT / "scripts" / "16_build_tiles.py")
     bt = importlib.util.module_from_spec(spec)
@@ -226,7 +226,7 @@ def _band(root, area, prompt, owners):
 
 
 def test_two_known_areas_first_listed_owns_a_shared_cell(tmp_path):
-    from pixelphilly.regions import known_sources
+    from pixelmedia.regions import known_sources
 
     south, north, west = _three_areas()
     ks = known_sources(west, [("south", south), ("north", north)], "p", "water", tmp_path)
@@ -239,7 +239,7 @@ def test_two_known_areas_first_listed_owns_a_shared_cell(tmp_path):
 def test_known_pixels_are_the_merged_map_pixels(tmp_path):
     # A South cell North re-repainted (water_band) must reach West as the
     # re-repainted file, exactly what the merged map uses
-    from pixelphilly.regions import cell_sources, known_sources, union_lattice
+    from pixelmedia.regions import cell_sources, known_sources, union_lattice
 
     south, north, west = _three_areas()
     s32 = next(f for f in south if (f.x0, f.y0) == (24, 16))
@@ -257,7 +257,7 @@ def test_known_pixels_are_the_merged_map_pixels(tmp_path):
 
 
 def test_union_of_three_areas_with_overrides_later_area_wins(tmp_path):
-    from pixelphilly.regions import cell_sources, union_lattice
+    from pixelmedia.regions import cell_sources, union_lattice
 
     south, north, west = _three_areas()
     s32 = next(f for f in south if (f.x0, f.y0) == (24, 16))
@@ -277,8 +277,8 @@ def test_ripple_reference_is_the_root_of_the_known_chain():
     # South drawn alone; North next to South; West next to South and North.
     # Ripples placed in the root's (South's) mosaic coordinates give every
     # screen pixel the same ripple in all three
-    from pixelphilly import waterpaint
-    from pixelphilly.regions import mosaic_origin, ripple_offset, ripple_root
+    from pixelmedia import waterpaint
+    from pixelmedia.regions import mosaic_origin, ripple_offset, ripple_root
 
     south, north, west = _three_areas(size=64)
     chain = {"south": None, "north": ["south"], "west": ["south", "north"]}
@@ -293,7 +293,7 @@ def test_ripple_reference_is_the_root_of_the_known_chain():
 
 
 def test_owner_edges_lists_frame_borders_between_regions():
-    from pixelphilly.regions import owner_edges
+    from pixelmedia.regions import owner_edges
 
     # 3 x 2 union canvas: column 0 is A, columns 1-2 are B except (2, 1), which is C
     cells = {(0, 0): ("A", "a0"), (0, 1): ("A", "a1"), (1, 0): ("B", "b0"), (1, 1): ("B", "b1"),
@@ -309,8 +309,8 @@ def test_owner_edges_lists_frame_borders_between_regions():
 
 
 def test_redraw_plan_frees_the_listed_frames_and_keeps_a_known_ring():
-    from pixelphilly.projection import Frame
-    from pixelphilly.regions import redraw_plan
+    from pixelmedia.projection import Frame
+    from pixelmedia.regions import redraw_plan
 
     frames = [Frame(col=c, row=r, x0=c * 1024, y0=r * 1024, size=1024) for r in range(6) for c in range(6)]
     shared = {f.name: f.name for f in frames}  # the area's own drawing: every frame known
@@ -325,8 +325,8 @@ def test_redraw_plan_frees_the_listed_frames_and_keeps_a_known_ring():
 def test_redraw_plan_refuses_unknown_frames():
     import pytest
 
-    from pixelphilly.projection import Frame
-    from pixelphilly.regions import redraw_plan
+    from pixelmedia.projection import Frame
+    from pixelmedia.regions import redraw_plan
 
     frames = [Frame(col=0, row=0, x0=0, y0=0, size=1024)]
     with pytest.raises(ValueError):
@@ -340,7 +340,7 @@ def test_stale_known_flags_frames_redrawn_after_their_repaint(tmp_path):
     # A known frame whose drawing is newer than its postprocessed PNG, or an
     # area with a GPU run still in flight, must stop a run.
     import os
-    from pixelphilly.regions import in_flight_runs, stale_known
+    from pixelmedia.regions import in_flight_runs, stale_known
 
     def touch(p, t):
         p.parent.mkdir(parents=True, exist_ok=True)

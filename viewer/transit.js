@@ -1,49 +1,60 @@
-// Live SEPTA transit on the map: buses, trolleys and Regional Rail from
-// SEPTA's live feeds, and Market-Frankford El trains from the timetable.
+// Live SEPTA vehicles on the map: the trolley on State Street (route D1, long
+// known as Route 101), the buses that pass through the borough and Regional
+// Rail trains at the station, from SEPTA's live feeds. From Pixel Philly,
+// ported for Media: no elevated line, no timetable trains, no tunnels.
 //
-// Data flow:
-// - live/vehicles.json: written every 15 s by a Cloudflare Worker
-//   (worker/septa-live.js) on the hosted site, or by scripts/38_live_feed.py
-//   on a local server (output/live/vehicles.json).
-// - output/philly/transit/<gtfs>/: route shapes in map px, tunnels and the El
-//   timetable (scripts/35_build_transit.py); sprites.png (37_vehicle_sprites.py).
-// - output/philly/overlays/v18/occlusion: building masks (36_build_occlusion.py).
+// Data flow, all of it files on the page's own origin:
+// - output/live/vehicles.json: written every 15 s by scripts/38_live_feed.py
+//   on the machine that serves the pages (it asks SEPTA; this page never
+//   does), or by scripts/38b_live_replay.py with made-up vehicles, which the
+//   file then says of itself ("made_up") and the status line repeats.
+// - output/media/transit/<gtfs>/: route shapes in map px and the outline of
+//   drawn ground (scripts/35_build_transit.py); sprites.png (37_vehicle_sprites.py).
+// - output/media/overlays/<map version>/occlusion: building masks
+//   (36_build_occlusion.py), by the version the cut's map.json gives.
 //
 // Drawing: one <canvas> over OpenSeadragon's, redrawn every animation frame
-// while the layer is on. Vehicles appear only zoomed in (MIN_SCALE), as
-// sprites at the map's own scale, drawn on a scratch canvas and then erased
-// wherever the building mask is white: a vehicle at street level under a
-// building pixel is behind that building.
+// while the layer is on. Vehicles appear from MIN_SCALE up, as sprites at the
+// map's own scale, drawn on a scratch canvas and then erased wherever the
+// building mask is white: a vehicle at street level under a building pixel is
+// behind that building.
 //
 // Motion: on each update a vehicle is snapped onto its route's shape and
 // glides there from where it is drawn, over the 15 s until the next update,
-// so what you see runs about one update behind SEPTA's reports. Vehicles in
-// tunnels and outside the city line aren't drawn.
+// so what you see runs about one update behind SEPTA's reports. With reduced
+// motion it stands where it was last reported and jumps on each update.
+// Nothing is drawn outside drawn ground (the lattice cells that have a frame:
+// the rail station lies outside the borough line and is in the picture).
 
 import { lonLatToPx } from "./projection.js";
 import {
-  carLayout, describe, elTrains, extendBack, hiddenByTree, inTunnel, invert2, isPlaceholder, MAX_SNAP_PX, motionAt, onRoute, planMove,
-  pointInPolygon, positionOf, prepareShape, RAIL_SNAP_PX, snap, trackCars,
+  describe, extendBack, hiddenByTree, invert2, MAX_SNAP_PX, motionAt, onRoute, planMove, pointInPolygon, positionOf,
+  prepareShape, RAIL_SNAP_PX, snap, statusText, trackCars,
 } from "./transit_core.js";
 
 export const GTFS_RELEASE = "v202611010";
 const POLL_MS = 15000;
 const GLIDE_MS = 15000;
-const STALE_S = 120;
-// Below this many screen px per map px nothing is drawn: the layer is
-// something to come across when zoomed in, not a citywide dashboard (Stephen,
-// Nov. 14). At 0.12 a bus is about 5 screen px long.
-const MIN_SCALE = 0.12;
+// Below this many screen px per map px nothing is drawn. The parent's 0.12
+// kept its layer for those who zoom in on a city. This map is 8,192 px wide
+// and holds one or two vehicles: at 0.1 they are drawn in every view a desktop
+// window can show, the whole map included (0.125 in a window 1,024 px wide,
+// 0.156 at 1,280), where a trolley is 5 to 8 screen px long; the opening view
+// is 0.5. On a phone the whole map is under 0.05, a trolley there would be 2
+// px, and nothing is drawn until one zooms in.
+const MIN_SCALE = 0.1;
 const HIT_PX = 14;
 const MASK_CACHE = 400;
-// Trees (overlays/v18/trees, scripts/40_build_tree_mask.py) hide vehicles only
-// zoomed in: below this a bus is a few px long and per-car work isn't worth it
+// Trees (overlays/<version>/trees, scripts/40_build_tree_mask.py) hide vehicles
+// only zoomed in: below this a bus is a few px long and per-car work isn't worth it
 const TREE_MIN_SCALE = 0.3;
 const TREE_CACHE = 120; // full-resolution tiles, 256 KB each decoded
 
-export function createTransitLayer(viewer, { meta, root, liveUrl, button = null, status, reduceMotion }) {
-  const staticBase = `${root}output/philly/transit/${GTFS_RELEASE}/`;
-  const overlayBase = `${root}output/philly/overlays/v18/`;
+// base: the area's folder ("../output/media/"). trees: whether a tree mask
+// was built for this cut; the page asks for none unless told so (viewer.js).
+export function createTransitLayer(viewer, { meta, base, liveUrl, button = null, status, reduceMotion, trees: withTrees = false }) {
+  const staticBase = `${base}transit/${GTFS_RELEASE}/`;
+  const overlayBase = `${base}overlays/${encodeURIComponent(meta.version)}/`;
   const canvas = document.createElement("canvas");
   canvas.className = "transit-layer";
   canvas.setAttribute("aria-hidden", "true");
@@ -56,7 +67,7 @@ export function createTransitLayer(viewer, { meta, root, liveUrl, button = null,
   viewer.container.appendChild(tip);
 
   let on = false, timer = null, raf = 0;
-  let index = null, sprites = null, sheet = null, occlusion = null, schedule = null;
+  let index = null, sprites = null, sheet = null, occlusion = null;
   let inv = null; // map px -> ground meters (vehicles are laid out in meters; see transit_core.js)
   const shapes = new Map();       // route id -> [prepared shapes] (or a pending Promise)
   const vehicles = new Map();     // "tv:1234" -> state
@@ -64,30 +75,33 @@ export function createTransitLayer(viewer, { meta, root, liveUrl, button = null,
   let trees = null;               // trees.json, or null when there is no tree mask
   const treeTiles = new Map();    // "x_y" -> Uint8Array (trunk distance per px) or "loading"/"missing"
   const cut = document.createElement("canvas"); // one car at a time, with tree pixels erased
-  let lastFetched = 0, lastError = null, elFallback = null, drawn = [];
+  let lastFetched = 0, lastError = null, madeUp = false, drawn = [];
 
   const tiled = () => viewer.world.getItemAt(0);
 
   // --- static data ---------------------------------------------------------------
   async function loadStatic() {
     const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(url); return r.json(); };
-    [index, sprites, occlusion, schedule] = await Promise.all([
-      get(staticBase + "routes.json"), get(`${root}output/philly/transit/sprites.json`),
-      get(overlayBase + "occlusion.json"), get(staticBase + "el_schedule.json")]);
+    [index, sprites, occlusion] = await Promise.all([
+      get(staticBase + "routes.json"), get(`${base}transit/sprites.json`), get(overlayBase + "occlusion.json")]);
     inv = invert2(sprites.ground_to_px);
     // Optional: without it vehicles are simply drawn over trees
-    trees = await fetch(overlayBase + "trees/trees.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    trees = withTrees ? await fetch(overlayBase + "trees/trees.json").then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
     if (trees) trees.have = new Set(trees.tiles);
     sheet = new Image();
-    sheet.src = `${root}output/philly/transit/sprites.png`;
+    sheet.src = `${base}transit/sprites.png`;
     await sheet.decode();
-    // The El, and every Regional Rail line: a train may be on any line's track
-    await Promise.all(["L1", ...new Set(Object.values(index.rail_lines))].map(routeShapes));
-    // Shapes that start mid-network (six lines start at 30th Street) get the track
-    // that leads into them, so a train at the start keeps its trailing cars
+    // Every Regional Rail line: a train may be on any line's track
+    await Promise.all([...new Set(Object.values(index.rail_lines))].map(routeShapes));
+    // Shapes that start mid-network get the track that leads into them, so a
+    // train at the start keeps its trailing cars (transit_core.js extendBack)
     const rail = railShapes();
     for (const s of rail) extendBack(s, rail, inv);
   }
+  // Drawn ground: the lattice cells that have a frame, as one outline in map
+  // px (routes.json "city"; the key is the parent's, where it was the city
+  // line). Past it the map is bare background, and nothing is drawn there.
+  const onGround = (x, y) => pointInPolygon(index.city, x, y);
   const railShapes = () => [...new Set(Object.values(index.rail_lines))].flatMap((r) => shapesNow(r) || []);
 
   function routeShapes(rid) {
@@ -109,12 +123,13 @@ export function createTransitLayer(viewer, { meta, root, liveUrl, button = null,
       const r = await fetch(liveUrl, { cache: "no-cache" });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const data = await r.json();
+      if (!Number.isFinite(data?.fetched) || !Array.isArray(data.vehicles)) throw new Error("not a feed file");
       lastError = null;
       if (data.fetched !== lastFetched) {
-        // Load the shapes of every route in this update first (about 1.5 MB in
+        // Load the shapes of every route in this update first (a few KB in
         // all, once), so vehicles are on their routes from their first frame
-        const rids = new Set(data.vehicles.map(([src, route]) => (src === "rr" ? index.rail_lines[route] : route)));
-        await Promise.all([...rids].filter((r) => r && index.routes[r] && !shapesNow(r)).map(routeShapes));
+        const rids = new Set(data.vehicles.filter(Array.isArray).map(([src, route]) => (src === "rr" ? railLine(route) : route)));
+        await Promise.all([...rids].filter((r) => r && routeInfo(r) && !shapesNow(r)).map(routeShapes));
         apply(data);
       }
     } catch (err) {
@@ -123,36 +138,46 @@ export function createTransitLayer(viewer, { meta, root, liveUrl, button = null,
     updateStatus();
   }
 
+  // The feed's route and line names are looked up in routes.json as names
+  // only: one that every object answers to ("constructor") is no route
+  const routeInfo = (rid) => (typeof rid === "string" && Object.hasOwn(index.routes, rid) ? index.routes[rid] : undefined);
+  const railLine = (name) => (typeof name === "string" && Object.hasOwn(index.rail_lines, name) ? index.rail_lines[name] : undefined);
+
   function apply(data) {
     lastFetched = data.fetched;
+    // Only the replay's file says this of itself (scripts/38b_live_replay.py)
+    madeUp = data.made_up === true;
     const now = performance.now();
     const seen = new Set();
-    for (const [src, route, id, lon, lat, heading, late, dest, ts, cars] of data.vehicles) {
-      const rid = src === "rr" ? index.rail_lines[route] : route;
-      const info = index.routes[rid];
+    for (const record of data.vehicles) {
+      if (!Array.isArray(record)) continue;
+      const [src, route, id, lon, lat, heading, late, dest, ts, cars] = record;
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+      const rid = src === "rr" ? railLine(route) : route;
+      const info = routeInfo(rid);
       const kind = src === "rr" ? "rail" : info?.kind === "trolley" ? "trolley" : "bus";
-      if (info?.kind === "el" || (info === undefined && src === "tv" && /^B\d/.test(route))) continue;
-      if (src === "rr" && isPlaceholder(lon, lat)) continue; // not a real position (see transit_core.js)
       const [x, y] = lonLatToPx(meta.fit, lon, lat);
-      if (!pointInPolygon(index.city, x, y)) continue;
+      // The feed keeps the map's lon/lat box, which is wider than what is
+      // drawn: a vehicle reported off drawn ground is not on this map
+      if (!onGround(x, y)) continue;
       const key = `${src}:${id}`;
       seen.add(key);
       let v = vehicles.get(key);
-      const list = rid ? shapesNow(rid) : null;
+      const list = info ? shapesNow(rid) : null;
       // No new report: nothing to do, unless the route's shapes arrived since
       // and the vehicle can now be snapped onto its route in place
       if (v && v.ts === ts && v.lon === lon && v.lat === lat && (v.motion.end.shape || !list)) continue;
-      if (rid && !list) routeShapes(rid); // snapped from the next update on
+      if (info && !list) routeShapes(rid); // snapped from the next update on
       // Trains snap farther off the track and onto any line's track; a train is
       // drawn only on track, never on a straight line (transit_core.js planMove)
       const opts = kind === "rail" ? { maxPx: RAIL_SNAP_PX, others: railShapes(), track: true } : { maxPx: MAX_SNAP_PX };
       const prevPos = v ? onRoute(motionAt(v.motion, (now - v.t0) / GLIDE_MS), v.motion, opts.maxPx) : null;
       const snapped = list ? snap(list, x, y, prevPos, opts) : null;
       // Off-route vehicles face SEPTA's GPS heading (a compass bearing) or keep their last one
-      const bearing = heading !== null ? heading : prevPos?.bearing ?? 0;
+      const bearing = Number.isFinite(heading) ? heading : prevPos?.bearing ?? 0;
       const target = positionOf(snapped, x, y, bearing);
-      const fields = { kind, route, rid, id, lon, lat, ts, late, dest, line: route, color: info?.color || "#555",
-                       cars: kind === "rail" ? Math.min(cars || 4, 8) : 1 };
+      const fields = { kind, route, rid, id, lon, lat, ts, late: Number.isFinite(late) ? late : null, dest, line: route,
+                       color: info?.color || "#555", cars: kind !== "rail" ? 1 : cars > 0 ? Math.min(cars, 8) : 4 };
       if (!v) {
         v = { ...fields, motion: { kind: "jump", end: target }, t0: now };
         vehicles.set(key, v);
@@ -165,21 +190,14 @@ export function createTransitLayer(viewer, { meta, root, liveUrl, button = null,
     for (const key of vehicles.keys()) if (!seen.has(key)) vehicles.delete(key);
   }
 
+  // The words are transit_core.js statusText's. Written only when they
+  // change: the line is read out (aria-live), and it is asked for every 15 s.
   function updateStatus() {
     if (!on) return;
-    const age = Date.now() / 1000 - lastFetched;
-    let text;
-    if (!lastFetched) text = lastError ? "Live transit is unavailable right now." : "Loading live transit…";
-    else {
-      const t = new Date(lastFetched * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit",
-        second: "2-digit", timeZone: "America/New_York" }).replace("AM", "a.m.").replace("PM", "p.m.");
-      // AP style: "p.m." ends the sentence without a second period
-      text = `SEPTA vehicles updated at ${t} El trains show scheduled positions.`;
-      if (!/\.$/.test(t)) text = text.replace(`${t} El`, `${t}. El`);
-      if (age > STALE_S) text = `SEPTA's live data hasn't updated since ${t}; vehicles may be out of date.`;
-    }
-    if (elFallback) text += " (El timetable past its end date: using the last matching day.)";
-    status.textContent = text;
+    // A train that is on no track is not drawn (frame), so it is not counted
+    const count = [...vehicles.values()].filter((v) => v.kind !== "rail" || v.motion.end.shape).length;
+    const text = statusText({ fetched: lastFetched, nowS: Date.now() / 1000, count, madeUp, failed: !!lastError });
+    if (status.textContent !== text) status.textContent = text;
   }
 
   // --- drawing -------------------------------------------------------------------------
@@ -289,7 +307,7 @@ export function createTransitLayer(viewer, { meta, root, liveUrl, button = null,
     const p0 = item.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0));
     const p1 = item.imageToViewerElementCoordinates(new OpenSeadragon.Point(1000, 0));
     const scale = (p1.x - p0.x) / 1000;
-    if (scale < MIN_SCALE) { drawn = []; canvas.dataset.drawn = "0"; return; } // zoomed out: nothing to draw
+    if (scale < MIN_SCALE) { drawn = []; canvas.dataset.drawn = "0"; canvas.transitItems = drawn; return; } // zoomed out: nothing to draw
     const toScreen = (x, y) => [p0.x + x * scale, p0.y + y * scale];
     const margin = 80 * Math.max(scale, 0.1) + 10;
     const visible = (sx, sy) => sx > -margin && sy > -margin && sx < w + margin && sy < h + margin;
@@ -302,24 +320,12 @@ export function createTransitLayer(viewer, { meta, root, liveUrl, button = null,
       const pos = motionAt(v.motion, (now - v.t0) / GLIDE_MS);
       if (v.kind === "rail" && !pos.shape) continue; // a train off every track is a data error
       // On its route, a vehicle sits on the track like a real one, each car hidden on
-      // its own in a tunnel (buses aren't: their routes cross tunneled rail)
+      // its own in a tunnel (buses aren't: their routes cross tunneled rail), and each
+      // on its own past the edge of drawn ground (a train's last cars, coming in)
       for (const c of trackCars(pos, kinds[v.kind], v.cars, inv, v.kind !== "bus")) {
+        if (!onGround(c.x, c.y)) continue;
         const [sx, sy] = toScreen(c.x, c.y);
         if (visible(sx, sy)) items.push({ sx, sy, mx: c.x, my: c.y, sprite: c.sprite, color: v.color, v });
-      }
-    }
-    const el = elTrains(schedule, new Date());
-    elFallback = el.fallback;
-    const elShapes = shapesNow("L1") || [];
-    for (const t of el.trains) {
-      const shape = elShapes.find((s) => s.id === t.shape);
-      if (!shape) continue;
-      const v = { kind: "el", color: index.routes.L1?.color || "#0097D6" };
-      for (const c of carLayout(shape, t.along, kinds.el, kinds.el.cars, inv)) {
-        if (inTunnel(shape, c.along)) continue;
-        const [sx, sy] = toScreen(c.x, c.y);
-        if (!pointInPolygon(index.city, c.x, c.y) || !visible(sx, sy)) continue;
-        items.push({ sx, sy, mx: c.x, my: c.y, sprite: c.sprite, color: v.color, v });
       }
     }
     drawn = items;
@@ -382,7 +388,7 @@ export function createTransitLayer(viewer, { meta, root, liveUrl, button = null,
       if (d < bd && seen(it)) { bd = d; best = it; }
     }
     if (!best) { tip.hidden = true; return; }
-    tip.textContent = describe(best.v);
+    tip.textContent = describe(best.v, madeUp);
     tip.style.left = `${Math.round(best.sx)}px`;
     tip.style.top = `${Math.round(best.sy)}px`;
     tip.hidden = false;
@@ -416,10 +422,11 @@ export function createTransitLayer(viewer, { meta, root, liveUrl, button = null,
     timer = timer || setInterval(poll, POLL_MS);
     if (!raf) raf = requestAnimationFrame(frame);
   }
-  button?.addEventListener("click", () => setOn(!on)); // optional: the hosted page has no toggle
-  // Pause polling while the tab is hidden
+  button?.addEventListener("click", () => setOn(!on)); // optional: the page has no toggle
+  // Pause polling while the tab is hidden (and there is nothing to poll for
+  // where the layer's own files could not be read)
   document.addEventListener("visibilitychange", () => {
-    if (!on) return;
+    if (!on || !index) return;
     if (document.hidden) { clearInterval(timer); timer = null; }
     else if (!timer) { poll(); timer = setInterval(poll, POLL_MS); }
   });

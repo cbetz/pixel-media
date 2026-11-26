@@ -3,63 +3,79 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pixel Philly</title>
-<meta name="description" content="Prototype: Philadelphia as one isometric pixel-art map, drawn by AI from city open data.">
-<!-- Icons and link previews: cut from the v18 tiles by scripts/34_site_images.py.
-     Social tags need absolute URLs; they point at the hosted copy. -->
+<title>Pixel Media</title>
+<meta name="description" content="An isometric pixel-art map of Media Borough, Pennsylvania: an AI-generated illustration, drawn by an image model from a 3D render of open data.">
+<!-- No page address is passed on to any other site -->
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<!-- Icons: neutral placeholders (tests/viewer_site_images.py), to be replaced
+     by crops of the finished map. -->
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Pixel Philly">
-<meta property="og:title" content="Pixel Philly">
-<meta property="og:description" content="Philadelphia as one isometric pixel-art map, drawn by AI from city open data.">
-<meta property="og:url" content="https://pixelphilly.sstirling.com/">
-<meta property="og:image" content="https://pixelphilly.sstirling.com/viewer/og-image.jpg">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="The Center City skyline drawn as isometric pixel art, from Logan Square to the Comcast towers.">
-<meta name="twitter:card" content="summary_large_image">
+<meta property="og:site_name" content="Pixel Media">
+<meta property="og:title" content="Pixel Media">
+<meta property="og:description" content="An isometric pixel-art map of Media Borough, Pennsylvania: an AI-generated illustration, drawn by an image model from a 3D render of open data.">
+<!-- Link previews need absolute addresses, and no host is chosen yet. When
+     one is, add og:url, og:image (og-image.jpg, 1200 x 630, with its
+     og:image:width, og:image:height and og:image:alt) and twitter:card. -->
 <link rel="stylesheet" href="viewer.css">
 </head>
 <body>
 <header class="bar">
   <div class="title">
-    <h1>Pixel Philly</h1>
-    <a class="pill" href="neighborhoods.html">Neighborhood prints</a>
+    <h1>Pixel Media</h1>
+    <!-- "3D render preview" or "Test pattern" when the map says it is one (viewer.js) -->
+    <span class="badge" id="kind" hidden></span>
+    <!-- The remark this cut of the map was given, e.g. "test drawing, plain model, no style file"
+         (map.json "note"; viewer.js writes it, as text). It may wrap: a note is a phrase, and a
+         phone's bar is narrow (viewer.css). -->
+    <span class="badge" id="note" hidden></span>
   </div>
   <form class="search" role="search" id="search">
-    <label class="visually-hidden" for="q">Search an address</label>
-    <input id="q" type="search" placeholder="Search an address, e.g. 1400 JFK Blvd" autocomplete="off" spellcheck="false">
+    <label class="visually-hidden" for="q">Search an address in Media</label>
+    <input id="q" type="search" placeholder="Address, e.g. 201 W Front St" autocomplete="off"
+           spellcheck="false" enterkeyhint="search" maxlength="120">
     <button type="submit">Go</button>
   </form>
   <p class="status" id="status" role="status" aria-live="polite"></p>
-  <p class="status" id="transit-status" aria-live="polite"></p>
-  <p class="status" id="weather-status" aria-live="polite"></p>
 </header>
 
-<!-- Current temperature at the airport (weather.js renderTemp); hidden until there's a fresh reading -->
-<p class="temp" id="temp" hidden></p>
-
-<main id="map" role="img" aria-label="Isometric pixel-art map of Philadelphia. Use the arrow keys or drag to pan, plus and minus or the buttons to zoom."></main>
+<main id="map" aria-label="Map"></main>
 
 <nav class="controls" aria-label="Map controls">
   <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
   <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
-  <button type="button" id="home" aria-label="Show the whole map">&#8962;</button>
+  <button type="button" id="home" aria-label="Show the whole map">
+    <!-- A house, drawn here so it doesn't depend on a font having the character -->
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+      <path d="M3 10 10 3.5 17 10M5.5 8.5V16h9V8.5" fill="none" stroke="currentColor" stroke-width="1.6"
+            stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </button>
 </nav>
 
 <footer class="credits">
   <details>
-    <summary id="credits-summary">AI-generated prototype · credits</summary>
+    <summary id="credits-summary">Credits and sources</summary>
     <p id="credits"></p>
-    <p><a href="about.html">About this map and full sources</a> · <a href="neighborhoods.html">Neighborhood prints</a></p>
+    <p><a id="about-link" href="about.html">About this map: how it is made, its sources, and what a search sends</a></p>
   </details>
 </footer>
 
+<noscript><p class="noscript">This map needs JavaScript. <a href="about.html">About this map and its sources</a>.</p></noscript>
+
+<script>
+  // Opened as a file, a browser loads neither the page's scripts nor its map
+  if (location.protocol === "file:") {
+    document.getElementById("status").textContent = "This page has to be opened through a web server, not as a file. "
+      + "From the project folder: python -m http.server 8000 --bind 127.0.0.1, then open http://127.0.0.1:8000/viewer/";
+  }
+</script>
+<script nomodule>
+  document.getElementById("status").textContent = "This map needs a newer browser.";
+</script>
 <script src="vendor/openseadragon.min.js"></script>
 <script type="module" src="viewer.js"></script>
-<!-- Visit counter (GoatCounter, Stephen's account; no cookies). Stripped from the offline copy by scripts/27_offline_copy.py. -->
-<script data-goatcounter="https://sstirling.goatcounter.com/count"
-        async src="https://gc.zgo.at/count.js"></script>
 </body>
 </html>

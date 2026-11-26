@@ -1,0 +1,34 @@
+/* The live layers' rules: SEPTA's vehicles (transit.js) and the weather
+   (weather.js). No page links this file: viewer.js adds it together with a
+   layer's code, where a layer is on, so a page without them loads none of it.
+   From Pixel Philly's viewer.css; it uses viewer.css's colours. */
+
+/* Live transit layer (transit.js): drawn over the map, never catches the pointer */
+.transit-layer { position: absolute; inset: 0; pointer-events: none; }
+/* Above the map and vehicles, under the controls; empty when it isn't raining or snowing */
+.weather-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#weather-status:empty { display: none; }
+/* Temperature badge (weather.js renderTemp): top-right corner, clear of the bar,
+   which stops at 760px. Drawn as SVG pixels, so it stays crisp at any zoom. */
+.temp { position: fixed; top: 12px; right: 12px; z-index: 10; margin: 0; display: flex; align-items: center; gap: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px;
+  backdrop-filter: blur(6px); color: var(--fg); }
+.temp[hidden] { display: none; }
+.temp svg { display: block; }
+.temp-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.temp-where { color: var(--muted); }
+/* In a narrow window the corner is the bar's, so viewer.js puts the badge
+   into the bar's title row (after the title and its kind badge): no box of
+   its own, at two-thirds size, the reading and the airport's letters side by
+   side, so that nothing new covers the map and the row grows no taller. The
+   letters stay: without them the number would read as the town's own. On a
+   phone, where the title row is as wide as the bar (viewer.css), it sits at
+   the row's right end. */
+.title .temp { position: static; flex: none; margin-left: auto; gap: 6px; padding: 0; background: none; border: 0;
+  border-radius: 0; backdrop-filter: none; --temp-icon-px: 2px; --temp-text-px: 3px; }
+.title .temp-stack { flex-direction: row; align-items: flex-end; gap: 6px; }
+.transit-tip { position: absolute; transform: translate(-50%, calc(-100% - 14px)); max-width: 260px;
+  padding: 5px 9px; border-radius: 6px; background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+  font-size: 0.82rem; line-height: 1.3; pointer-events: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); z-index: 5;
+  overflow-wrap: anywhere; }
+.transit-tip[hidden] { display: none; }

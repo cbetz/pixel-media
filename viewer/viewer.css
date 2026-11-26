@@ -43,75 +43,64 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
   padding: 8px 12px; backdrop-filter: blur(6px); max-width: 760px; }
 .title { display: flex; align-items: center; gap: 10px; }
-h1 { font-size: 1.05rem; margin: 0; letter-spacing: 0.01em; }
-/* Small link to the prints page, next to the title (Stephen, Nov. 19: "out front somewhere small") */
-.pill { font-size: 0.78rem; font-weight: 600; color: var(--accent); text-decoration: none; white-space: nowrap;
-  border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; }
-.pill:hover { border-color: var(--accent); }
-.pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1 { font-size: 1.05rem; margin: 0; letter-spacing: 0.01em; white-space: nowrap; }
+/* What kind of map this is, when it isn't the finished one (viewer.js) */
 .badge { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
   background: var(--badge-bg); color: var(--badge-fg); border-radius: 4px; padding: 2px 6px; white-space: nowrap; }
+.badge[hidden] { display: none; }
+/* The remark a cut was given (map.json "note", viewer.js): a phrase of up to 80 characters, so it may wrap,
+   and a word longer than the bar breaks rather than run out of it */
+#note { white-space: normal; overflow-wrap: anywhere; }
 .search { display: flex; gap: 6px; flex: 1 1 240px; min-width: 0; }
-.search input { flex: 1; min-width: 0; font: inherit; padding: 6px 10px; border-radius: 6px;
+/* 16px: phones zoom the whole page in when a smaller text field takes focus */
+.search input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 5px 10px; border-radius: 6px;
   border: 1px solid var(--line); background: transparent; color: var(--fg); }
+.search input::placeholder { color: var(--muted); opacity: 1; }
 .search button, .controls button { font: inherit; border: 1px solid var(--line); background: var(--panel);
   color: var(--fg); border-radius: 6px; cursor: pointer; }
 .search button { padding: 6px 12px; }
-.layer-toggle { font: inherit; padding: 6px 12px; border: 1px solid var(--line); background: var(--panel);
-  color: var(--fg); border-radius: 6px; cursor: pointer; white-space: nowrap; }
-.layer-toggle[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-.badge.photo { background: #dff0e0; color: #1f5a2a; }
-.status { flex-basis: 100%; margin: 0; font-size: 0.82rem; color: var(--muted); min-height: 0; }
+button:disabled, input:disabled { opacity: 0.5; cursor: default; }
+.status { flex-basis: 100%; margin: 0; font-size: 0.82rem; color: var(--muted); min-height: 0; overflow-wrap: anywhere; }
 .status:empty { display: none; }
 
 .controls { position: fixed; right: 12px; bottom: 56px; z-index: 10; display: flex; flex-direction: column; gap: 6px; }
-.controls button { width: 40px; height: 40px; font-size: 1.25rem; line-height: 1; }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.controls button { width: 40px; height: 40px; font-size: 1.25rem; line-height: 1; padding: 0;
+  display: flex; align-items: center; justify-content: center; }
+button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .credits summary { cursor: pointer; }
 .credits p { margin: 6px 0 0; }
 .credits { position: fixed; left: 12px; right: 64px; bottom: 12px; z-index: 10; margin: 0;
   font-size: 0.75rem; color: var(--muted); background: var(--panel); border: 1px solid var(--line);
   border-radius: 8px; padding: 6px 10px; max-width: 760px; }
+/* A long credits line must not push the panel off a short screen */
+.credits details[open] { max-height: calc(100vh - 140px); overflow-y: auto; }
+.credits a { color: var(--accent); }
 
-.pin { width: 18px; height: 18px; margin: -18px 0 0 -9px; border-radius: 50% 50% 50% 0;
-  background: #d1342f; border: 2px solid #fff; transform: rotate(-45deg); box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+/* Search pin. The element itself has no size and sits exactly on the map
+   point (viewer.js dropPin); the drop is drawn above it with its tip there:
+   an 18 px square turned 45 degrees, whose sharp corner ends 18 * sqrt(2) / 2
+   = 12.7 px under its center, so the center goes 13 px above the point. */
+.pin { width: 0; height: 0; pointer-events: none; }
+.pin::before { content: ""; box-sizing: border-box; position: absolute; left: -9px; top: -22px; width: 18px; height: 18px;
+  border-radius: 50% 50% 50% 0; background: #d1342f; border: 2px solid #fff; transform: rotate(-45deg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+.noscript { position: fixed; top: 96px; left: 12px; right: 12px; z-index: 10; margin: 0; max-width: 760px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.noscript a { color: var(--accent); }
+
 @media (max-width: 480px) {
   .bar { top: 8px; left: 8px; right: 8px; padding: 8px; }
+  /* A note that does not fit on the title's line goes under it, at the bar's width: squeezed in
+     beside the title and the kind badge it was a column of two or three words a line */
+  .title { flex: 1 1 100%; flex-wrap: wrap; row-gap: 6px; }
   .credits { left: 8px; right: 56px; bottom: 8px; }
+  .controls { right: 8px; }
 }
 
-.credits a { color: var(--accent); }
-
-/* Live transit layer (transit.js): drawn over the map, never catches the pointer */
-.transit-layer { position: absolute; inset: 0; pointer-events: none; }
-/* Above the map and vehicles, under the controls; empty when it isn't raining or snowing */
-.weather-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-#weather-status:empty { display: none; }
-/* Temperature badge (weather.js renderTemp): top-right corner, clear of the bar,
-   which stops at 760px. Drawn as SVG pixels, so it stays crisp at any zoom. */
-.temp { position: fixed; top: 12px; right: 12px; z-index: 10; margin: 0; display: flex; align-items: center; gap: 8px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px;
-  backdrop-filter: blur(6px); color: var(--fg); }
-.temp[hidden] { display: none; }
-.temp svg { display: block; }
-.temp-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.temp-where { color: var(--muted); }
-/* Narrower windows (phones): the bar runs edge to edge, so viewer.js moves the
-   badge into the bar's title row, without its own box and at two-thirds size,
-   so nothing new covers the map (Stephen, Nov. 19, option C). It wraps under
-   the title if the row is too narrow. */
-@media (max-width: 880px) {
-  .title { flex: 1 1 100%; flex-wrap: wrap; }
-  .title .temp { position: static; margin-left: auto; gap: 6px; padding: 0; background: none; border: 0;
-    border-radius: 0; backdrop-filter: none;
-    --temp-icon-px: 2px; --temp-text-px: 3px; }
-  .title .temp-where { display: none; }
-}
-.transit-tip { position: absolute; transform: translate(-50%, calc(-100% - 14px)); max-width: 260px;
-  padding: 5px 9px; border-radius: 6px; background: var(--panel); color: var(--fg); border: 1px solid var(--line);
-  font-size: 0.82rem; line-height: 1.3; pointer-events: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); z-index: 5; }
-.transit-tip[hidden] { display: none; }
+/* The live layers (vehicles, weather) have their rules in live.css, which is
+   loaded only together with their code, where a layer is on (viewer.js
+   TRANSIT_CUTS). None of them is here. */

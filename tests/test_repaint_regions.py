@@ -9,9 +9,9 @@ import importlib.util
 import numpy as np
 from PIL import Image
 
-from pixelphilly import waterpaint
-from pixelphilly.projection import REPO_ROOT, Frame
-from pixelphilly.regions import mosaic_origin, ripple_offset
+from pixelmedia import waterpaint
+from pixelmedia.projection import REPO_ROOT, Frame
+from pixelmedia.regions import mosaic_origin, ripple_offset
 
 SIZE = 16
 
@@ -91,7 +91,7 @@ def test_known_frames_are_placed_in_this_areas_mosaic():
     # The band repaint's halo reaches into South-only frames beyond North's
     # lattice; they must sit at their screen position in North's mosaic,
     # which can mean negative col/row
-    from pixelphilly.regions import place_frames
+    from pixelmedia.regions import place_frames
 
     south, north = _areas()
     placed = place_frames(south, north)

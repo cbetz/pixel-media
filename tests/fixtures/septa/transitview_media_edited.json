@@ -1,0 +1,51 @@
+{
+ "about": "EDITED COPIES, not SEPTA's answer: the two D1 records of transitview.json (Nov. 14, 2026) with only lng and lat changed, to points on the trolley line inside Media's map. Made by output/media_borough/audit/phaseF2/build-transit-data/make_media_fixtures.py.",
+ "routes": [
+  {
+   "D1": [
+    {
+     "lat": "39.917691",
+     "lng": "-75.387883",
+     "label": "118",
+     "VehicleID": "118",
+     "route_id": "D1",
+     "BlockID": "4102",
+     "Direction": "SouthBound",
+     "destination": "Media",
+     "Offset": "-1",
+     "heading": 214,
+     "late": -1,
+     "original_late": -1,
+     "Offset_sec": "-36",
+     "trip": "940443",
+     "next_stop_id": "30607",
+     "next_stop_name": null,
+     "next_stop_sequence": 18,
+     "estimated_seat_availability": "NOT_AVAILABLE",
+     "timestamp": 1794680490
+    },
+    {
+     "lat": "39.916979",
+     "lng": "-75.382784",
+     "label": "109",
+     "VehicleID": "109",
+     "route_id": "D1",
+     "BlockID": "4104",
+     "Direction": "NorthBound",
+     "destination": "69th St Transit Center",
+     "Offset": "4",
+     "heading": 15,
+     "late": 4,
+     "original_late": 4,
+     "Offset_sec": "210",
+     "trip": "940476",
+     "next_stop_id": "18623",
+     "next_stop_name": null,
+     "next_stop_sequence": 18,
+     "estimated_seat_availability": "NOT_AVAILABLE",
+     "timestamp": 1794680488
+    }
+   ]
+  }
+ ]
+}

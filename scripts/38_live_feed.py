@@ -1,20 +1,30 @@
-"""Local stand-in for the live transit Worker (worker/septa-live.js), for
-working on the viewer without deploying anything.
+"""The live feed on this machine: SEPTA's vehicles and the weather, written
+where the local viewer reads them. Nothing is published; while this script
+runs, this machine asks, and nobody else.
 
-Polls SEPTA's TransitViewAll and TrainView feeds every 15 s and writes the
-same file the Worker writes to R2, at output/live/vehicles.json. Start the
-local server too (uv run python -m http.server 8000) and open
-http://localhost:8000/viewer/?live=local
-
-normalize() must give exactly what the Worker's normalize() gives;
-tests/test_live_feed.py checks both against saved SEPTA responses.
+Every 15 s it asks SEPTA's TransitViewAll and TrainView feeds, keeps the
+vehicles inside the map's lon/lat box and writes output/live/vehicles.json.
+The box is map.json's ("fit", "bounds_wgs84"), read when the script starts:
+the cut named with --version, or the box every cut on disk shares. Start the
+local server too (.venv/bin/python -m http.server 8000 --bind 127.0.0.1) and
+open http://127.0.0.1:8000/viewer/
 
 Every 5 minutes it also writes output/live/weather.json from the National
-Weather Service's latest observation at Philadelphia International Airport,
-as the Worker does; weather_kind() and weather_record() match the Worker's
+Weather Service's latest observation at Philadelphia International Airport
+(station KPHL: the reading is the airport's, not the town's).
+
+The two halves are separate: --no-weather leaves the weather service alone,
+--no-transit leaves SEPTA alone. One round (--once) is two requests to SEPTA
+and one to the weather service.
+
+normalize() must give exactly what worker/septa-live.js normalize() gives
+(the original project's published feed; nothing is deployed for this map);
+tests/test_live_feed.py checks both against saved SEPTA responses.
+weather_kind() and weather_record() match the Worker's too
 (tests/test_weather.py).
 
-Usage: uv run python scripts/38_live_feed.py [--once] [--save-fixture DIR]
+Usage: .venv/bin/python scripts/38_live_feed.py [--once] [--no-weather | --no-transit]
+                                                [--version CUT] [--save-fixture DIR]
 """
 
 import argparse
@@ -24,12 +34,12 @@ import re
 import time
 from datetime import datetime
 
-from pixelphilly.projection import REPO_ROOT
-from pixelphilly.sources import session
+from pixelmedia.projection import REPO_ROOT
+from pixelmedia.sources import session
 
 TRANSITVIEW = "https://www3.septa.org/api/TransitViewAll/index.php"
 TRAINVIEW = "https://www3.septa.org/api/TrainView/index.php"
-BOUNDS = [-75.28399636541867, 39.86480815125875, -74.94781362117637, 40.141246179090835]
+TILES = REPO_ROOT / "output" / "media" / "tiles"
 MAX_REPORT_AGE_S = 300
 OUT = REPO_ROOT / "output" / "live" / "vehicles.json"
 # Weather: NWS observations are public domain (api.weather.gov); KPHL reports
@@ -86,7 +96,31 @@ def _is_placeholder(lon, lat):
     return all(math.floor(v * 1e5 + 0.5) == math.floor(p * 1e5 + 0.5) for v, p in zip((lon, lat), PLACEHOLDER))
 
 
-def normalize(transit_view, train_view, now_s, bounds=BOUNDS):
+def map_box(version=None, tiles=None):
+    """The map's lon/lat box [west, south, east, north]: map.json "fit"
+    "bounds_wgs84" of the cut named, or, with no name, of every cut on disk
+    (tiles: the folder of cuts, default TILES). They are cuts of one
+    lattice, so they share one box; where they do not, or no cut is there,
+    ValueError says what to do. Nothing of another map is ever assumed: a
+    feed cut to the wrong box shows an empty town."""
+    tiles = tiles or TILES
+    paths = [tiles / str(version) / "map.json"] if version else sorted(tiles.glob("*/map.json"))
+    boxes = {}
+    for path in paths:
+        if path.exists():
+            boxes[path.parent.name] = [float(v) for v in json.loads(path.read_text())["fit"]["bounds_wgs84"]]
+    if not boxes:
+        raise ValueError(f"no map.json for {version or 'any cut'} under {tiles}: the feed keeps the vehicles "
+                         "inside the map's box, so a cut of the map must be there (scripts/16_build_tiles.py)")
+    if len({tuple(b) for b in boxes.values()}) > 1:
+        raise ValueError(f"the cuts under {tiles} do not share one box ({boxes}); name one with --version")
+    w, s, e, n = box = next(iter(boxes.values()))
+    if not (all(math.isfinite(v) for v in box) and w < e and s < n):
+        raise ValueError(f"map.json's box {box} is not west, south, east, north")
+    return box
+
+
+def normalize(transit_view, train_view, now_s, bounds):
     vehicles = []
     for group in (transit_view or {}).get("routes", []):
         for route, items in group.items():
@@ -192,7 +226,7 @@ def poll_weather():
     return out
 
 
-def poll(save_fixture=None):
+def poll(bounds, save_fixture=None):
     tv = session.get(TRANSITVIEW, timeout=30).json()
     rr = session.get(TRAINVIEW, timeout=30).json()
     now = int(time.time())
@@ -201,7 +235,7 @@ def poll(save_fixture=None):
         (save_fixture / "transitview.json").write_text(json.dumps(tv))
         (save_fixture / "trainview.json").write_text(json.dumps(rr))
         (save_fixture / "fetched.txt").write_text(f"{now}\n")
-    out = normalize(tv, rr, now)
+    out = normalize(tv, rr, now, bounds)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     tmp = OUT.with_suffix(".tmp")
     tmp.write_text(json.dumps(out, separators=(",", ":")))
@@ -209,29 +243,46 @@ def poll(save_fixture=None):
     return out
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--once", action="store_true")
+    ap.add_argument("--once", action="store_true", help="one round, then stop")
+    ap.add_argument("--no-weather", action="store_true", help="leave the weather service alone: vehicles only")
+    ap.add_argument("--no-transit", action="store_true", help="leave SEPTA alone: weather only")
+    ap.add_argument("--version", help="the cut whose map.json gives the box vehicles are kept in "
+                                      "(default: the box every cut on disk shares)")
     ap.add_argument("--save-fixture", type=lambda p: REPO_ROOT / p)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+    if args.no_weather and args.no_transit:
+        ap.error("--no-weather and --no-transit together leave nobody to ask")
+    bounds = None
+    if not args.no_transit:
+        try:
+            bounds = map_box(args.version)
+        except ValueError as e:
+            raise SystemExit(str(e))
+    # Said before the first request, so whoever starts this sees whom it is about to ask
+    asked = ([] if args.no_transit else [f"SEPTA every 15 s (vehicles inside {bounds} are kept)"]) \
+        + ([] if args.no_weather else [f"the weather service every {WEATHER_EVERY_S} s (station {STATION})"])
+    print(f"asking {' and '.join(asked)}{', once' if args.once else ''}; writing {OUT.parent}", flush=True)
     last_weather = 0.0
     while True:
         started = time.time()
-        if started - last_weather >= WEATHER_EVERY_S:
+        if not args.no_weather and started - last_weather >= WEATHER_EVERY_S:
             last_weather = started
             try:  # separate from SEPTA: one failing never stops the other
                 w = poll_weather()
                 print(f"{time.strftime('%H:%M:%S')} weather: {w['text'] or 'no description'} -> {w['kind']}", flush=True)
             except Exception as e:
                 print(f"{time.strftime('%H:%M:%S')} weather failed: {e}", flush=True)
-        try:
-            out = poll(args.save_fixture)
-            kinds = {}
-            for v in out["vehicles"]:
-                kinds[v[0]] = kinds.get(v[0], 0) + 1
-            print(f"{time.strftime('%H:%M:%S')} {len(out['vehicles'])} vehicles {kinds}", flush=True)
-        except Exception as e:  # keep the last good file, like the Worker
-            print(f"{time.strftime('%H:%M:%S')} poll failed: {e}", flush=True)
+        if not args.no_transit:
+            try:
+                out = poll(bounds, args.save_fixture)
+                kinds = {}
+                for v in out["vehicles"]:
+                    kinds[v[0]] = kinds.get(v[0], 0) + 1
+                print(f"{time.strftime('%H:%M:%S')} {len(out['vehicles'])} vehicles {kinds}", flush=True)
+            except Exception as e:  # keep the last good file
+                print(f"{time.strftime('%H:%M:%S')} poll failed: {e}", flush=True)
         if args.once:
             break
         time.sleep(max(0.0, 15 - (time.time() - started)))

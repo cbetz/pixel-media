@@ -1,6 +1,6 @@
 """Before/after crops of every vessel group (config/vessels.json "groups").
 
-Each side is a merged map version (output/philly/tiles/<v>/, the deepest DZI
+Each side is a merged map version (output/media/tiles/<v>/, the deepest DZI
 level) or "areas": the vessel group's area's finished frames
 (output/<area>/postprocessed/<run>/water/), for checks before a map is
 built. Crops cover the group's box from the water up to 60 m, scaled by
@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from pixelphilly.projection import area_setup, load_config  # noqa: E402
+from pixelmedia.projection import area_setup, load_config  # noqa: E402
 
 TS = 512
 TOP_M = 60.0
@@ -30,7 +30,7 @@ PAD_PX = 60
 
 
 class MapSource:
-    def __init__(self, version, name="philly"):
+    def __init__(self, version, name="media"):
         self.v = REPO_ROOT / "output" / name / "tiles" / version
         meta = json.loads((self.v / "map.json").read_text())
         self.ox, self.oy = meta["lattice_origin_px"]

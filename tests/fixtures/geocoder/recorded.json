@@ -1,0 +1,473 @@
+{
+ "about": "REAL answers of the U.S. Census Bureau geocoder (GET https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=...&benchmark=Public_AR_Current&format=json|jsonp[&callback=...]), recorded Nov. 24, 2026 for the viewer's address search (viewer/geocode.js, tests/test_viewer.py): ten requests in all, User-Agent isometric-map-build/0.1, only public buildings and one street corner in Media, Pennsylvania. Nine were made with curl; the tenth was made by the viewer page itself in headless Chromium (census.observed.from_the_page). Keys of census.answers are the address text that was sent. census.observed is what the responses' headers and bodies showed. delco.answers holds one REAL answer of Delaware County's address locator, saved by earlier research on the same day and copied here unchanged; the viewer work never called that service.",
+ "census": {
+  "requests": [
+   {
+    "n": 1,
+    "when_utc": "2026-11-24T10:50:00Z",
+    "address_sent": "201 West Front Street, Media, PA 19063",
+    "format": "format=json",
+    "matches": 1
+   },
+   {
+    "n": 2,
+    "when_utc": "2026-11-24T10:50:15Z",
+    "address_sent": "201 West Front Street, Media, PA 19063",
+    "format": "format=jsonp",
+    "matches": 1
+   },
+   {
+    "n": 3,
+    "when_utc": "2026-11-24T10:50:24Z",
+    "address_sent": "201 W Front St",
+    "format": "format=jsonp",
+    "matches": 2
+   },
+   {
+    "n": 4,
+    "when_utc": "2026-11-24T10:50:46Z",
+    "address_sent": "201 w front st, Media, PA",
+    "format": "format=jsonp",
+    "matches": 1
+   },
+   {
+    "n": 5,
+    "when_utc": "2026-11-24T10:50:55Z",
+    "address_sent": "99999 W Front St, Media, PA",
+    "format": "format=jsonp",
+    "matches": 0
+   },
+   {
+    "n": 6,
+    "when_utc": "2026-11-24T10:51:11Z",
+    "address_sent": "301 N Jackson St, Media, PA",
+    "format": "format=jsonp",
+    "matches": 1
+   },
+   {
+    "n": 7,
+    "when_utc": "2026-11-24T10:51:24Z",
+    "address_sent": "Delaware County Courthouse, Media, PA",
+    "format": "format=jsonp",
+    "matches": 0
+   },
+   {
+    "n": 8,
+    "when_utc": "2026-11-24T10:51:26Z",
+    "address_sent": "State St & Jackson St, Media, PA",
+    "format": "format=jsonp",
+    "matches": 1
+   },
+   {
+    "n": 9,
+    "when_utc": "2026-11-24T10:51:45Z",
+    "address_sent": "201 w front st media pa",
+    "format": "format=jsonp",
+    "matches": 1
+   },
+   {
+    "n": 10,
+    "when_utc": "2026-11-24T11:54:55Z",
+    "address_sent": "201 West Front Street, Media, PA",
+    "format": "format=jsonp",
+    "matches": 1,
+    "by": "the viewer page in headless Chromium (typed: 201 West Front Street)"
+   }
+  ],
+  "observed": {
+   "status": 200,
+   "content_type_format_json": "application/json",
+   "content_type_format_jsonp": "application/javascript",
+   "jsonp_body_form": "/**/<callback>({...});",
+   "access_control_allow_origin": null,
+   "access_control_note": "absent in all nine responses; requests 1 and 2 sent 'Origin: http://127.0.0.1:8000'",
+   "vary": "Origin",
+   "cache_control": "private, no-store",
+   "x_content_type_options": "nosniff",
+   "set_cookie": "TS0193e6a1=<value removed>; Path=/; Domain=.geocoding.geo.census.gov; Secure; HttpOnly (on every response)",
+   "no_match": "HTTP 200 with \"addressMatches\": []",
+   "from_the_page": {
+    "about": "Request 10: viewer/index.html served from 127.0.0.1, '201 West Front Street' typed and submitted once. The request left from the sandboxed frame as a script request.",
+    "request_headers_sent": [
+     "accept",
+     "user-agent",
+     "sec-ch-ua",
+     "sec-ch-ua-mobile",
+     "sec-ch-ua-platform"
+    ],
+    "no_referer_origin_or_cookie_sent": true,
+    "status": 200,
+    "content_type": "application/javascript",
+    "status_line_shown": "201 W Front St, Media, PA, 19063: approximate location, at street level.",
+    "pin_map_px": [
+     3142.79,
+     2703.96
+    ],
+    "cookies_kept_by_chromium_afterwards": 0
+   }
+  },
+  "measured": {
+   "about": "Distance from the geocoder's answer to the place, WGS84 geodesic metres",
+   "201 West Front Street (county courthouse) to -75.3917, 39.9197": 63.0,
+   "201 West Front Street to the OpenStreetMap courthouse outline's centre -75.39171, 39.91965": 58.4,
+   "301 North Jackson Street (borough municipal centre) to its OpenStreetMap outline's centre -75.38795, 39.92092": 72.8,
+   "State St & Jackson St to the two OpenStreetMap crossing points near -75.38945, 39.91792": [
+    3.2,
+    3.5
+   ]
+  },
+  "answers": {
+   "201 West Front Street, Media, PA 19063": {
+    "result": {
+     "input": {
+      "address": {
+       "address": "201 West Front Street, Media, PA 19063"
+      },
+      "benchmark": {
+       "isDefault": true,
+       "benchmarkDescription": "Public Address Ranges - Current Benchmark",
+       "id": "4",
+       "benchmarkName": "Public_AR_Current"
+      }
+     },
+     "addressMatches": [
+      {
+       "tigerLine": {
+        "side": "R",
+        "tigerLineId": "134870515"
+       },
+       "coordinates": {
+        "x": -75.391329446778,
+        "y": 39.91920995027
+       },
+       "addressComponents": {
+        "zip": "19063",
+        "streetName": "FRONT",
+        "preType": "",
+        "city": "MEDIA",
+        "preDirection": "W",
+        "suffixDirection": "",
+        "fromAddress": "101",
+        "state": "PA",
+        "suffixType": "ST",
+        "toAddress": "299",
+        "suffixQualifier": "",
+        "preQualifier": ""
+       },
+       "matchedAddress": "201 W FRONT ST, MEDIA, PA, 19063"
+      }
+     ]
+    }
+   },
+   "201 W Front St": {
+    "result": {
+     "input": {
+      "address": {
+       "address": "201 W Front St"
+      },
+      "benchmark": {
+       "isDefault": true,
+       "benchmarkDescription": "Public Address Ranges - Current Benchmark",
+       "id": "4",
+       "benchmarkName": "Public_AR_Current"
+      }
+     },
+     "addressMatches": [
+      {
+       "tigerLine": {
+        "side": "L",
+        "tigerLineId": "57444526"
+       },
+       "coordinates": {
+        "x": -93.985050612403,
+        "y": 32.873090639159
+       },
+       "addressComponents": {
+        "zip": "71082",
+        "streetName": "W FRONT",
+        "preType": "",
+        "city": "VIVIAN",
+        "preDirection": "N",
+        "suffixDirection": "",
+        "fromAddress": "201",
+        "state": "LA",
+        "suffixType": "ST",
+        "toAddress": "299",
+        "suffixQualifier": "",
+        "preQualifier": ""
+       },
+       "matchedAddress": "201 N W FRONT ST, VIVIAN, LA, 71082"
+      },
+      {
+       "tigerLine": {
+        "side": "R",
+        "tigerLineId": "40819810"
+       },
+       "coordinates": {
+        "x": -88.984550497557,
+        "y": 36.125114524521
+       },
+       "addressComponents": {
+        "zip": "38369",
+        "streetName": "WEST FRONT",
+        "preType": "",
+        "city": "RUTHERFORD",
+        "preDirection": "S",
+        "suffixDirection": "",
+        "fromAddress": "201",
+        "state": "TN",
+        "suffixType": "ST",
+        "toAddress": "299",
+        "suffixQualifier": "",
+        "preQualifier": ""
+       },
+       "matchedAddress": "201 S WEST FRONT ST, RUTHERFORD, TN, 38369"
+      }
+     ]
+    }
+   },
+   "201 w front st, Media, PA": {
+    "result": {
+     "input": {
+      "address": {
+       "address": "201 w front st, Media, PA"
+      },
+      "benchmark": {
+       "isDefault": true,
+       "benchmarkDescription": "Public Address Ranges - Current Benchmark",
+       "id": "4",
+       "benchmarkName": "Public_AR_Current"
+      }
+     },
+     "addressMatches": [
+      {
+       "tigerLine": {
+        "side": "R",
+        "tigerLineId": "134870515"
+       },
+       "coordinates": {
+        "x": -75.391329446778,
+        "y": 39.91920995027
+       },
+       "addressComponents": {
+        "zip": "19063",
+        "streetName": "FRONT",
+        "preType": "",
+        "city": "MEDIA",
+        "preDirection": "W",
+        "suffixDirection": "",
+        "fromAddress": "101",
+        "state": "PA",
+        "suffixType": "ST",
+        "toAddress": "299",
+        "suffixQualifier": "",
+        "preQualifier": ""
+       },
+       "matchedAddress": "201 W FRONT ST, MEDIA, PA, 19063"
+      }
+     ]
+    }
+   },
+   "99999 W Front St, Media, PA": {
+    "result": {
+     "input": {
+      "address": {
+       "address": "99999 W Front St, Media, PA"
+      },
+      "benchmark": {
+       "isDefault": true,
+       "benchmarkDescription": "Public Address Ranges - Current Benchmark",
+       "id": "4",
+       "benchmarkName": "Public_AR_Current"
+      }
+     },
+     "addressMatches": []
+    }
+   },
+   "301 N Jackson St, Media, PA": {
+    "result": {
+     "input": {
+      "address": {
+       "address": "301 N Jackson St, Media, PA"
+      },
+      "benchmark": {
+       "isDefault": true,
+       "benchmarkDescription": "Public Address Ranges - Current Benchmark",
+       "id": "4",
+       "benchmarkName": "Public_AR_Current"
+      }
+     },
+     "addressMatches": [
+      {
+       "tigerLine": {
+        "side": "R",
+        "tigerLineId": "134870509"
+       },
+       "coordinates": {
+        "x": -75.388733899184,
+        "y": 39.920656860637
+       },
+       "addressComponents": {
+        "zip": "19063",
+        "streetName": "JACKSON",
+        "preType": "",
+        "city": "MEDIA",
+        "preDirection": "N",
+        "suffixDirection": "",
+        "fromAddress": "301",
+        "state": "PA",
+        "suffixType": "ST",
+        "toAddress": "399",
+        "suffixQualifier": "",
+        "preQualifier": ""
+       },
+       "matchedAddress": "301 N JACKSON ST, MEDIA, PA, 19063"
+      }
+     ]
+    }
+   },
+   "Delaware County Courthouse, Media, PA": {
+    "result": {
+     "input": {
+      "address": {
+       "address": "Delaware County Courthouse, Media, PA"
+      },
+      "benchmark": {
+       "isDefault": true,
+       "benchmarkDescription": "Public Address Ranges - Current Benchmark",
+       "id": "4",
+       "benchmarkName": "Public_AR_Current"
+      }
+     },
+     "addressMatches": []
+    }
+   },
+   "State St & Jackson St, Media, PA": {
+    "result": {
+     "input": {
+      "address": {
+       "address": "State St & Jackson St, Media, PA"
+      },
+      "benchmark": {
+       "isDefault": true,
+       "benchmarkDescription": "Public Address Ranges - Current Benchmark",
+       "id": "4",
+       "benchmarkName": "Public_AR_Current"
+      }
+     },
+     "addressMatches": [
+      {
+       "tigerLine": {
+        "side": "",
+        "tigerLineId": ""
+       },
+       "coordinates": {
+        "x": -75.389476960208,
+        "y": 39.917928991926
+       },
+       "addressComponents": {
+        "zip": "19063",
+        "streetName": "",
+        "preType": "",
+        "city": "MEDIA",
+        "preDirection": "",
+        "suffixDirection": "",
+        "fromAddress": "",
+        "state": "PA",
+        "suffixType": "",
+        "toAddress": "",
+        "suffixQualifier": "",
+        "preQualifier": ""
+       },
+       "matchedAddress": "W STATE ST & S JACKSON ST, MEDIA, PA, 19063"
+      }
+     ]
+    }
+   },
+   "201 w front st media pa": {
+    "result": {
+     "input": {
+      "address": {
+       "address": "201 w front st media pa"
+      },
+      "benchmark": {
+       "isDefault": true,
+       "benchmarkDescription": "Public Address Ranges - Current Benchmark",
+       "id": "4",
+       "benchmarkName": "Public_AR_Current"
+      }
+     },
+     "addressMatches": [
+      {
+       "tigerLine": {
+        "side": "R",
+        "tigerLineId": "134870515"
+       },
+       "coordinates": {
+        "x": -75.391329446778,
+        "y": 39.91920995027
+       },
+       "addressComponents": {
+        "zip": "19063",
+        "streetName": "FRONT",
+        "preType": "",
+        "city": "MEDIA",
+        "preDirection": "W",
+        "suffixDirection": "",
+        "fromAddress": "101",
+        "state": "PA",
+        "suffixType": "ST",
+        "toAddress": "299",
+        "suffixQualifier": "",
+        "preQualifier": ""
+       },
+       "matchedAddress": "201 W FRONT ST, MEDIA, PA, 19063"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "delco": {
+  "request": "GET https://gis.delcopa.gov/arcgis/rest/services/Locator/delcolocator/GeocodeServer/findAddressCandidates?SingleLine=201 W Front St, Media, PA 19063&outSR=4326&outFields=Match_addr,Addr_type,Score&maxLocations=3&f=json",
+  "observed": {
+   "content_type": "application/json;charset=UTF-8",
+   "access_control_allow_origin": "echoes the request's Origin",
+   "access_control_allow_credentials": "true"
+  },
+  "answers": {
+   "201 W Front St, Media, PA 19063": {
+    "spatialReference": {
+     "wkid": 4326,
+     "latestWkid": 4326
+    },
+    "candidates": [
+     {
+      "address": "201 West Front Street, Media, PA, 19063",
+      "location": {
+       "x": -75.391758042255,
+       "y": 39.919505463654
+      },
+      "score": 100,
+      "attributes": {
+       "Score": 100,
+       "Match_addr": "201 West Front Street, Media, PA, 19063",
+       "Addr_type": "PointAddress",
+       "StAddr": "201 West Front Street",
+       "City": "Media",
+       "Subregion": "Delaware County",
+       "RegionAbbr": "",
+       "Postal": "19063"
+      },
+      "extent": {
+       "xmin": -75.392758042255,
+       "ymin": 39.918465786613,
+       "xmax": -75.390758042255,
+       "ymax": 39.920545141884
+      }
+     }
+    ]
+   }
+  }
+ }
+}

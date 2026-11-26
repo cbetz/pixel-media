@@ -1,19 +1,23 @@
-// Pixel Philly live transit feed: a Cloudflare Worker on a one-minute cron.
+// NOT DEPLOYED for Pixel Media: this map is not published, and on this machine
+// scripts/38_live_feed.py does the asking. The file is the original project's
+// (Pixel Philly's) published feed, kept with this map's box so that the two
+// normalize() functions can be held to the same answers by the tests, and so
+// that a published feed, if there is ever one, starts from tested code.
 //
-// SEPTA's live feeds send no CORS header, so a browser on
-// pixelphilly.sstirling.com can't read them directly. This Worker fetches
-// them four times a minute (15 s apart), keeps only vehicles on the map and
-// writes one small JSON file to the R2 bucket that hosts the map:
-//   live/vehicles.json  (served at https://pixelphilly.sstirling.com/live/vehicles.json)
-// Every viewer then reads that one cached file, so SEPTA sees 4 requests a
-// minute however many people are watching, and viewer traffic never counts
-// against Worker limits.
+// The live transit feed as a Cloudflare Worker on a one-minute cron.
+//
+// SEPTA's live feeds send no CORS header, so a browser on the map's site
+// can't read them directly. This Worker fetches them four times a minute
+// (15 s apart), keeps only vehicles inside the map's box and writes one small
+// JSON file to the R2 bucket that hosts the map:
+//   live/vehicles.json
+// Every viewer then reads that one cached file, so SEPTA is asked the same
+// number of times however many people are watching, and viewer traffic never
+// counts against Worker limits.
 //
 // Feeds (no key needed; https://www3.septa.org/developer/):
 // - TransitViewAll: buses and trolleys, with GPS heading and a report time.
 // - TrainView: Regional Rail; no heading (the viewer takes direction from the track).
-// The Market-Frankford El and the Broad Street Line are in neither feed; the
-// viewer places El trains from the timetable instead.
 //
 // Output: {"fetched": unix s, "vehicles": [[source, route, id, lon, lat,
 //   heading|null, late min|null, destination, report time unix s, cars|null], ...]}
@@ -33,8 +37,8 @@
 // shows the temperature in a small pixel badge. A
 // weather failure never touches vehicles.json.
 //
-// Setup (Cloudflare dashboard, no build step): see README "Live transit layer".
-// Bindings: an R2 bucket binding named BUCKET -> pixel-philly. Trigger: cron "* * * * *".
+// Setup, if it is ever deployed (Cloudflare dashboard, no build step): an R2
+// bucket binding named BUCKET -> the bucket that hosts the map. Trigger: cron "* * * * *".
 // The only export is the default handler object: Workers treat other named
 // exports of the main module as entrypoints, so helpers stay unexported.
 // Tests: tests/test_live_feed.py runs normalize() in Chromium against saved
@@ -43,9 +47,10 @@
 
 const TRANSITVIEW = "https://www3.septa.org/api/TransitViewAll/index.php";
 const TRAINVIEW = "https://www3.septa.org/api/TrainView/index.php";
-// The v18 map's lon/lat extent (map.json fit.bounds_wgs84); the viewer
-// also drops vehicles outside the city line
-const BOUNDS = [-75.28399636541867, 39.86480815125875, -74.94781362117637, 40.141246179090835];
+// The map's lon/lat extent (map.json fit.bounds_wgs84, the same in every cut of
+// Media's lattice; tests/test_live_feed.py holds it to the cuts on disk). The
+// viewer also drops vehicles outside drawn ground
+const BOUNDS = [-75.40359197513985, 39.90929926133656, -75.37398819929687, 39.932300687244854];
 const MAX_REPORT_AGE_S = 300; // a bus that hasn't reported in 5 minutes is likely out of service
 const POLLS_PER_RUN = 4;
 const POLL_INTERVAL_MS = 15000;
@@ -176,7 +181,7 @@ async function pollWeather(env) {
 }
 
 async function getJson(url) {
-  const r = await fetch(url, { headers: { "User-Agent": "pixel-philly live map (https://github.com/sstirling/pixel-philly)" },
+  const r = await fetch(url, { headers: { "User-Agent": "isometric-map-live/0.1" },
                                cf: { cacheTtl: 0 } });
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   return r.json();

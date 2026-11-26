@@ -1,0 +1,75 @@
+{
+  "about": "Footprints that pass the stand-terrace (stadium seating) rule, lidar.stand_terraces, but are not stadiums, checked against the 2024 aerial. Their LiDAR parts keep ordinary walls instead of seat-colored risers. Applied in scripts/05_build_scene.py (pixelmedia.reviewed).",
+  "entries": [
+    {
+      "id": 386385,
+      "address": "8500 ESSINGTON AVE",
+      "reason": "Philadelphia International Airport terminal and parking garage complex. Stepped garage decks and terminal roofs read as seating rows around an open area. Not a stadium.",
+      "source": "City 2024 3-inch aerial, output/review/southwest_stadium_8500_essington.jpg",
+      "reviewed": "2026-11-02"
+    },
+    {
+      "id": 1262,
+      "address": "4101 N DELAWARE AVE",
+      "reason": "Richmond Generating Station, a derelict power plant: stepped boiler-house roofs and open bays. Not a stadium.",
+      "source": "City 2024 3-inch aerial, output/review/east_riverfront_stadium_1262.jpg",
+      "reviewed": "2026-11-02"
+    },
+    {
+      "id": 7097,
+      "address": "3622-40 G ST",
+      "reason": "An industrial plant whose sawtooth roofs read as rows of seating. Not a stadium.",
+      "source": "City 2024 3-inch aerial, output/review/east_riverfront_stadium_7097.jpg",
+      "reviewed": "2026-11-02"
+    },
+    {
+      "id": 9075,
+      "address": "3001 E ALLEGHENY AVE",
+      "reason": "A Port Richmond pier warehouse complex: the footprint wraps an open paved yard. Not a stadium.",
+      "source": "City 2024 3-inch aerial, output/review/east_riverfront_stadium_9075.jpg",
+      "reviewed": "2026-11-02"
+    },
+    {
+      "id": 322345,
+      "address": "8700 RIDGE AVE",
+      "reason": "A care-home campus of linked wings around courtyards (roxborough). Not a stadium.",
+      "source": "City 2024 3-inch aerial, output/review/roxborough_stadium_322345_8700_ridge.jpg",
+      "reviewed": "2026-11-03"
+    },
+    {
+      "id": 53213,
+      "address": "8201 TORRESDALE AVE",
+      "reason": "Holmesburg Prison: radial cell blocks around a hub read as seating rows (lower_northeast). Not a stadium.",
+      "source": "City 2024 3-inch aerial, output/review/lower_northeast_stadium_53213_8201_torresdale.jpg",
+      "reviewed": "2026-11-03"
+    },
+    {
+      "id": 322343,
+      "address": "8700 RIDGE AVE",
+      "reason": "Another footprint of the care-home campus at 8700 Ridge Ave (northwest; see 322345). Not a stadium.",
+      "source": "City 2024 3-inch aerial, output/review/roxborough_stadium_322345_8700_ridge.jpg",
+      "reviewed": "2026-11-04"
+    },
+    {
+      "id": 183733,
+      "address": "7701R BURHOLME AVE",
+      "reason": "Fox Chase Cancer Center (upper_northeast): hospital wings and a garage around a courtyard garden. Not a stadium.",
+      "source": "City 2024 3-inch aerial, output/review/upper_northeast_stadium_183733_fox_chase.jpg",
+      "reviewed": "2026-11-04"
+    },
+    {
+      "id": 261411,
+      "address": "10800 KNIGHTS RD",
+      "reason": "Jefferson Torresdale Hospital (upper_northeast): stepped hospital wings around light wells. Not a stadium.",
+      "source": "City 2024 3-inch aerial, output/review/upper_northeast_stadium_261411_knights_rd.jpg",
+      "reviewed": "2026-11-04"
+    },
+    {
+      "id": 437536,
+      "address": "4301 BYBERRY RD",
+      "reason": "Philadelphia Mills (formerly Franklin Mills) shopping mall (upper_northeast): angled store wings with skylight rows read as seating. Not a stadium.",
+      "source": "City 2024 3-inch aerial, output/review/upper_northeast_stadium_437536_byberry_rd.jpg",
+      "reviewed": "2026-11-04"
+    }
+  ]
+}

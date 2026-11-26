@@ -5,8 +5,8 @@ import colorsys
 
 import numpy as np
 
-from pixelphilly import golf, lawns
-from pixelphilly.invented_water import _hsv
+from pixelmedia import golf, lawns
+from pixelmedia.invented_water import _hsv
 
 
 def _way(i, tags, coords):

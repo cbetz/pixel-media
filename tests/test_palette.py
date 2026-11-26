@@ -1,10 +1,10 @@
 """v2 targets: a palette from our own renders, dither-free snapping and
-connected-component speck removal (pixelphilly.palette)."""
+connected-component speck removal (pixelmedia.palette)."""
 
 import numpy as np
 import pytest
 
-from pixelphilly import palette as pal
+from pixelmedia import palette as pal
 
 
 def _two_tone(seed=0):

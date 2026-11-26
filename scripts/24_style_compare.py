@@ -14,10 +14,11 @@ Per variant and spot:
   seam      frame-border seam ratio, only on borders between two drawn
             frames (clipped spots have empty lattice cells; a border with
             black would read as a seam). ~1.0 = invisible.
-  flat      mean flat share (pixelphilly.qa.flat_share)
-  water     invented-water blobs the fix found (non-exempt; before repair)
+  flat      mean flat share (pixelmedia.qa.flat_share)
+  water     invented-water blobs the fix found (non-exempt; before repair;
+            without the blue casts on paving, which were no water)
   color     mean invented saturated color share (cars, confetti;
-            pixelphilly.trainset_clean.invented_color_share), in percent
+            pixelmedia.trainset_clean.invented_color_share), in percent
   shift     worst registration shift against the render, px
 
 Notes per spot come from output/style/notes.json (written by hand after
@@ -34,9 +35,10 @@ import json
 import numpy as np
 from PIL import Image, ImageDraw
 
-from pixelphilly.projection import REPO_ROOT, area_dir, area_setup, load_config
-from pixelphilly.qa import flat_share, registration_shift
-from pixelphilly.trainset_clean import invented_color_share
+from pixelmedia.invented_water import PAVING_CAST
+from pixelmedia.projection import REPO_ROOT, area_dir, area_setup, load_config
+from pixelmedia.qa import flat_share, registration_shift
+from pixelmedia.trainset_clean import invented_color_share
 
 SPOTS = [
     ("atlas_passyunk_fac", "East Passyunk rowhouses"),
@@ -61,6 +63,16 @@ OVERVIEW = 560  # px width of the whole-spot overview
 def drawn_dir(cfg, run):
     post = area_dir(cfg, "postprocessed", run, "water")
     return post if post.exists() else area_dir(cfg, "redraws", run)
+
+
+def water_blobs(report):
+    """Invented-water blobs the fix repaired, from a repaint's report.json;
+    None for a repaint without the pass. Paving that only lost a blue cast
+    (kind PAVING_CAST) was no water and is not counted."""
+    iwr = report.get("invented_water")
+    if not iwr:
+        return None
+    return sum(1 for b in iwr["blobs"] if not b["exempt"] and b.get("kind") != PAVING_CAST)
 
 
 def mosaic(cfg, folder):
@@ -144,11 +156,7 @@ def main():
                 colors.append(invented_color_share(r, d))
                 shifts.append(max(abs(v) for v in registration_shift(Image.fromarray(r), Image.fromarray(d))))
             rep = folder / "report.json"
-            water = None
-            if rep.exists():
-                iwr = json.loads(rep.read_text()).get("invented_water")
-                if iwr:
-                    water = sum(1 for b in iwr["blobs"] if not b["exempt"])
+            water = water_blobs(json.loads(rep.read_text())) if rep.exists() else None
             m[key] = {"run": run, "seam": round(border_seam(img, dhave, s) or float("nan"), 3),
                       "flat": round(float(np.mean(flats)), 3), "invented_water_blobs": water,
                       "invented_color_pct": round(100 * float(np.mean(colors)), 2),

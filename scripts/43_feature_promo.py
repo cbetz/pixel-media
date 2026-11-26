@@ -29,7 +29,7 @@ import sys
 
 import imageio_ffmpeg
 
-from pixelphilly.projection import REPO_ROOT
+from pixelmedia.projection import REPO_ROOT
 
 OUT = REPO_ROOT / "output" / "flyover"
 TRANSIT_CAPTION = "Live SEPTA buses, trolleys and trains"

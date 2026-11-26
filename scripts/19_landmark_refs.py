@@ -40,9 +40,9 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from pixelphilly.projection import REPO_ROOT
+from pixelmedia.projection import REPO_ROOT
 
-UA = "pixel-philly (https://github.com/sstirling/pixel-philly; stephenstirling@gmail.com)"
+UA = "isometric-map-build/0.1 (python-requests)"
 OUT = REPO_ROOT / "data" / "landmarks"
 PAUSE = {"loc": 3.0, "wiki": 0.5, "ais": 0.3}
 

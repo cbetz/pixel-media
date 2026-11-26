@@ -1,7 +1,7 @@
 """Cut one Philadelphia neighborhood out of the v18 map, as print and wallpaper
 images.
 
-Method: src/pixelphilly/neighborhoods.py builds the neighborhood's mask in map
+Method: src/pixelmedia/neighborhoods.py builds the neighborhood's mask in map
 px (ground inside the boundary, buildings by where they stand, using the
 footprints and heights of the map's render scenes in data/processed, trees
 by their trunk; see that module for the rule and its limits). This script crops the
@@ -13,14 +13,14 @@ corner, in the bottom margin, with flyover's text boxes
 (scripts/29_flyover.py _text_box and _measure). Assembly is pyvips, so the
 full-resolution image is streamed rather than held in memory.
 
-Outputs: output/philly/prints/v18/<slug>/
+Outputs: output/media/prints/v18/<slug>/
   print.jpg    map px 1:1, the mask's bounding box plus the margin, with text
   desktop.jpg  5,120 x 2,880, the same composition fitted inside a 6% margin
   phone.jpg    1,290 x 2,796, a crop of the map that fills the screen (phone_rect)
   thumb.webp   600 px on the long side, no text
   preview.webp 1,920 x 1,080, the desktop image downscaled, for the page's
                click-to-enlarge view (a few hundred KB instead of a few MB)
-and output/philly/prints/v18/index.json: per neighborhood built so far, the
+and output/media/prints/v18/index.json: per neighborhood built so far, the
 name, slug, area (sq mi, from the boundary), each file's pixel size and
 bytes, cut_by_map_edge (the boundary reaches past the map canvas) and
 touches_top (something kept reaches the top of the work window, so a very
@@ -61,24 +61,24 @@ import numpy as np
 import pyvips
 from PIL import Image
 
-from pixelphilly import neighborhoods as nb
-from pixelphilly.projection import REPO_ROOT
+from pixelmedia import neighborhoods as nb
+from pixelmedia.projection import REPO_ROOT
 
 _spec = importlib.util.spec_from_file_location("flyover", REPO_ROOT / "scripts" / "29_flyover.py")
 fly = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fly)
 
 VERSION = "v18"
-TILES = REPO_ROOT / "output" / "philly" / "tiles" / VERSION / "map_files" / "17"
-MAP_JSON = REPO_ROOT / "output" / "philly" / "tiles" / VERSION / "map.json"
-OCCLUSION = REPO_ROOT / "output" / "philly" / "overlays" / VERSION / "occlusion_files" / "17"
-TREES_DIR = REPO_ROOT / "output" / "philly" / "overlays" / VERSION / "trees"
-FROZEN = REPO_ROOT / "output" / "philly" / "FROZEN_v18.json"
+TILES = REPO_ROOT / "output" / "media" / "tiles" / VERSION / "map_files" / "17"
+MAP_JSON = REPO_ROOT / "output" / "media" / "tiles" / VERSION / "map.json"
+OCCLUSION = REPO_ROOT / "output" / "media" / "overlays" / VERSION / "occlusion_files" / "17"
+TREES_DIR = REPO_ROOT / "output" / "media" / "overlays" / VERSION / "trees"
+FROZEN = REPO_ROOT / "output" / "media" / "FROZEN_v18.json"
 BOUNDARIES = REPO_ROOT / "data" / "raw" / "philadelphia-neighborhoods.geojson"
-OUT = REPO_ROOT / "output" / "philly" / "prints" / VERSION
+OUT = REPO_ROOT / "output" / "media" / "prints" / VERSION
 TILE = 512
 
-URL = "pixelphilly.sstirling.com"
+URL = "pixelmedia.invalid"
 BACKDROP_RGB = (0xCC, 0xD6, 0xE3)  # the map's own background (map.json "background")
 MARGIN = 0.06  # of the long side
 NAME_SIZE = 0.018  # of the short side
@@ -90,7 +90,7 @@ PREVIEW = (1920, 1080)
 FILES = ("print.jpg", "desktop.jpg", "phone.jpg", "thumb.webp", "preview.webp")
 JPEG = {"Q": 92, "subsample_mode": "off", "optimize_coding": True, "strip": True}
 CREDIT = ("Neighborhood boundaries: OpenDataPhilly, by Robert Cheetham, CC BY 4.0. "
-          "Map: Pixel Philly v18, pixelphilly.sstirling.com.")
+          "Map: Pixel Philly v18, pixelmedia.invalid.")
 
 
 # ---- layout (pure, tested) ---------------------------------------------------

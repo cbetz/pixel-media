@@ -21,9 +21,10 @@ from datetime import date
 import numpy as np
 from PIL import Image
 
-from pixelphilly.projection import REPO_ROOT, area_dir, area_setup, load_config
-from pixelphilly.qa import seam_ratio
-from pixelphilly.water import water_screen_geometry
+from pixelmedia.projection import REPO_ROOT, area_dir, area_setup, load_config
+from pixelmedia.qa import seam_ratio
+from pixelmedia.regions import mosaic_origin
+from pixelmedia.water import water_screen_geometry
 
 FRAME_DISPLAY_PX = 768  # embedded frame size; 1024 originals stay in output/
 MOSAIC_DISPLAY_W = 2048
@@ -72,8 +73,9 @@ def main():
 
     cols = max(f.col for f in frames) + 1
     rows = max(f.row for f in frames) + 1
-    x_origin = min(f.x0 for f in frames)
-    y_origin = min(f.y0 for f in frames)
+    # Screen px of the mosaic's pixel (0, 0): the corner of lattice cell
+    # (0, 0), kept or not, which is where 06 lays out mosaic.png
+    x_origin, y_origin = mosaic_origin(frames)
 
     render_mosaic = Image.open(render_dir / "mosaic.png")
     redraw_mosaic = Image.new("RGB", render_mosaic.size, (204, 214, 227))

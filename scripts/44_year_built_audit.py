@@ -15,7 +15,7 @@ Two levels:
    parcel_number (regions overlap). Coverage, estimate flag, impossible
    values and round-number heaping, overall and by OPA style code.
 2. Footprints: the 12 regions' footprints, deduplicated by objectid, joined to
-   OPA with the map's own join (pixelphilly.facades.join: parcel, then
+   OPA with the map's own join (pixelmedia.facades.join: parcel, then
    address, then point in footprint), so the numbers describe what the
    renderer would actually see. Each footprint is placed in a neighborhood
    (data/raw/philadelphia-neighborhoods.geojson, CC BY 4.0, by an interior point) to
@@ -42,7 +42,7 @@ from pathlib import Path
 from shapely import STRtree
 from shapely.geometry import Point, shape
 
-from pixelphilly import facades
+from pixelmedia import facades
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw"

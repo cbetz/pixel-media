@@ -5,7 +5,7 @@ vessel hulls built over water. Synthetic pixels and grids only."""
 import numpy as np
 from shapely.geometry import Polygon, box
 
-from pixelphilly import vessels, waterpaint
+from pixelmedia import vessels, waterpaint
 
 
 WATER = (108, 101, 64)  # the Delaware in the 2024 aerial (south_lidar's color model)

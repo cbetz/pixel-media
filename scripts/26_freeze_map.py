@@ -46,7 +46,7 @@ def tree_digest(root: Path) -> tuple[str, dict]:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--name", default="philly")
+    ap.add_argument("--name", default="media")
     ap.add_argument("--version", required=True)
     ap.add_argument("--run", default="qwen_joint_light8_fac", help="the drawing run the map was built from")
     ap.add_argument("--verify", action="store_true")

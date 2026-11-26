@@ -4,7 +4,7 @@ For every frame border between cells owned by different regions (the same
 ownership 16_build_tiles.py uses: first-listed area wins, water_band/
 overrides applied), the two finished frames are put side by side and the
 mean color jump across the border is divided by the mean jump between
-neighboring pixels everywhere else in the pair (pixelphilly.qa
+neighboring pixels everywhere else in the pair (pixelmedia.qa
 .seam_ratio_lines, tiny.london's measure). 1.0 = invisible. Reported per
 region pair: count, median, 90th percentile, max and the worst edges.
 Earlier joins measured this way: medians 2.27-2.45 (CHANGELOG Oct. 24).
@@ -20,9 +20,9 @@ import json
 import numpy as np
 from PIL import Image
 
-from pixelphilly.projection import REPO_ROOT, area_setup, load_config
-from pixelphilly.qa import seam_ratio_lines
-from pixelphilly.regions import cell_sources, owner_edges, union_lattice
+from pixelmedia.projection import REPO_ROOT, area_setup, load_config
+from pixelmedia.qa import seam_ratio_lines
+from pixelmedia.regions import cell_sources, owner_edges, union_lattice
 
 
 def main():
@@ -30,7 +30,7 @@ def main():
     ap.add_argument("--areas", required=True)
     ap.add_argument("--prompt", required=True)
     ap.add_argument("--stage", default="water")
-    ap.add_argument("--name", default="philly")
+    ap.add_argument("--name", default="media")
     ap.add_argument("--version", required=True)
     ap.add_argument("--only-new", help="comma list: report only pairs involving these areas")
     args = ap.parse_args()

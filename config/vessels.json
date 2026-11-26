@@ -1,5 +1,5 @@
 {
- "about": "Reviewed vessels for the water repaint's protection mask and vessel hulls (pixelphilly.vessels; Stephen, Nov. 5, 2026). Outlines traced from the City of Philadelphia 2024 3-inch aerial (scripts/29_trace_vessels.py: color difference from the river, minus shadows and OSM piers), then reviewed one by one against the aerial. Heights: h_source 'lidar' = deck measured in the 2022 LiDAR for the same hull; 'shadow' = shadow length vs. a building of known height (an estimate); 'default' = by vessel kind (an assumption). base 'water' = hull stands on the water level (0 m NAVD88); 'ground' = in a dry dock, from the surrounding ground.",
+ "about": "Reviewed vessels for the water repaint's protection mask and vessel hulls (pixelmedia.vessels; Stephen, Nov. 5, 2026). Outlines traced from the City of Philadelphia 2024 3-inch aerial (scripts/29_trace_vessels.py: color difference from the river, minus shadows and OSM piers), then reviewed one by one against the aerial. Heights: h_source 'lidar' = deck measured in the 2022 LiDAR for the same hull; 'shadow' = shadow length vs. a building of known height (an estimate); 'default' = by vessel kind (an assumption). base 'water' = hull stands on the water level (0 m NAVD88); 'ground' = in a dry dock, from the surrounding ground.",
  "groups": {
   "N1": {
    "name": "N1_reserve_north_pier_w",

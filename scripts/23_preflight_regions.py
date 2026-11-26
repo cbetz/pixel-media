@@ -17,7 +17,7 @@ For each region, in draw order (earlier regions own shared cells):
                the manifest's recorded sizes; mean size when unknown)
   fit          the viewer's lon/lat -> px cubic: worst error in px (limit 0.5)
 Then the coverage check: every global lattice cell that shows city ground
-(pixelphilly.coverage.city_cells) must belong to some region.
+(pixelmedia.coverage.city_cells) must belong to some region.
 
 Writes output/preflight_regions.json.
 Usage: uv run python scripts/23_preflight_regions.py [--order south_lidar,north_lidar,...]
@@ -29,11 +29,11 @@ import time
 
 import numpy as np
 
-from pixelphilly.coverage import city_cells, frames_by_cell, uncovered_cells
-from pixelphilly.lidar_tiles import tiles_in_index
-from pixelphilly.projection import REPO_ROOT, area_setup, city_polygon, load_config
-from pixelphilly.region_runner import CITY_REGIONS, GPU_MIN_PER_FRAME, USD_PER_FRAME
-from pixelphilly.sources import MANIFEST, RAW
+from pixelmedia.coverage import city_cells, frames_by_cell, uncovered_cells
+from pixelmedia.lidar_tiles import tiles_in_index
+from pixelmedia.projection import REPO_ROOT, area_setup, city_polygon, load_config
+from pixelmedia.region_runner import CITY_REGIONS, GPU_MIN_PER_FRAME, USD_PER_FRAME
+from pixelmedia.sources import MANIFEST, RAW
 
 EXISTING = CITY_REGIONS[:4]
 NEW = CITY_REGIONS[4:]
@@ -41,7 +41,7 @@ SPLIT_OVER = 700  # new frames: one region must fit the GPU job's 4-hour cap wit
 
 
 def fit_error(cfg) -> float:
-    from pixelphilly.viewer_geo import fit_lonlat_to_px
+    from pixelmedia.viewer_geo import fit_lonlat_to_px
 
     try:
         return fit_lonlat_to_px(cfg)["max_error_px"]
@@ -50,8 +50,8 @@ def fit_error(cfg) -> float:
 
 
 def union_fit_error(cfgs) -> float:
-    from pixelphilly.regions import union_lattice
-    from pixelphilly.viewer_geo import fit_lonlat_to_px_union
+    from pixelmedia.regions import union_lattice
+    from pixelmedia.viewer_geo import fit_lonlat_to_px_union
 
     u = union_lattice([(c["name"], area_setup(c)[2]) for c in cfgs])
     try:

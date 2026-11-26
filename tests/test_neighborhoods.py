@@ -1,4 +1,4 @@
-"""Neighborhood print images: boundary loading and area (src/pixelphilly/neighborhoods.py),
+"""Neighborhood print images: boundary loading and area (src/pixelmedia/neighborhoods.py),
 the building and tree assignment rules of the cut-out mask, and the layout of the
 print, desktop and phone images (scripts/41_neighborhood_prints.py).
 
@@ -12,8 +12,8 @@ import json
 import numpy as np
 import pytest
 
-from pixelphilly import neighborhoods as nb
-from pixelphilly.projection import REPO_ROOT
+from pixelmedia import neighborhoods as nb
+from pixelmedia.projection import REPO_ROOT
 
 _spec = importlib.util.spec_from_file_location("neighborhood_prints", REPO_ROOT / "scripts" / "41_neighborhood_prints.py")
 prints = importlib.util.module_from_spec(_spec)

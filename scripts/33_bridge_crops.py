@@ -27,7 +27,7 @@ from PIL import Image, ImageDraw, ImageFont
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from pixelphilly.projection import area_setup, load_config  # noqa: E402
+from pixelmedia.projection import area_setup, load_config  # noqa: E402
 
 AREAS = ["south_lidar", "north_lidar", "upper_north_lidar", "west_lidar", "west_north", "southwest", "germantown",
          "east_riverfront", "roxborough", "lower_northeast", "northwest", "upper_northeast"]

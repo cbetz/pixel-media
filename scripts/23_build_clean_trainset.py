@@ -2,7 +2,7 @@
 
 Targets are Qwen-Image-Edit-2511 + Lightning-8 redraws with NO style LoRA
 (Candidate A: the neutral prompt below) of our own renders of City open
-data, filtered with the pipeline's QA (pixelphilly.trainset_clean). Every
+data, filtered with the pipeline's QA (pixelmedia.trainset_clean). Every
 pair's provenance is written to output/trainset_clean/manifest.jsonl.
 
 Sources: the four drawn regions' renders (south, north, upper_north, west;
@@ -48,12 +48,13 @@ from PIL import Image, ImageDraw
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
-from pixelphilly import invented_water as iw
-from pixelphilly import trainset_clean as tc
-from pixelphilly import waterpaint
-from pixelphilly.projection import REPO_ROOT, area_dir, area_setup, load_config, render_ground_polygon
-from pixelphilly.qa import flat_share, registration_shift
-from pixelphilly.scenes import scene_paths
+from pixelmedia import footprints
+from pixelmedia import invented_water as iw
+from pixelmedia import trainset_clean as tc
+from pixelmedia import waterpaint
+from pixelmedia.projection import REPO_ROOT, area_dir, area_setup, load_config, render_ground_polygon
+from pixelmedia.qa import flat_share, registration_shift
+from pixelmedia.scenes import scene_paths
 
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import importlib.util  # noqa: E402
@@ -137,21 +138,35 @@ def eval_polys(frame, cam, x_origin, y_origin):
 
 
 def footprints_screen(cfg, frame, cam, x_origin, y_origin):
-    """(x, y, area_m2, height_m) per footprint centroid, mosaic px."""
+    """(x, y, area_m2, height_m) per footprint centroid, mosaic px.
+
+    Read from the file the scene build reads
+    (pixelmedia.footprints.buildings_path). A single downloaded layer (the
+    City's) carries its area as Shape__Area and its height as approx_hgt in
+    feet. The composite carries neither: its area is measured from the
+    outline in local metres, and its height is height_attr_m, the source's
+    own height in metres (0 where the source has none). That is a weak
+    figure (Microsoft's median here is 5.4 m); the scene's LiDAR heights
+    are not in the footprint file."""
     from shapely.geometry import shape
 
-    data = json.loads((REPO_ROOT / "data" / "raw" / f"{cfg['name']}_buildings.geojson").read_text())
+    data = json.loads(footprints.buildings_path(cfg).read_text())
     lon, lat, area, hgt = [], [], [], []
     for f in data["features"]:
         if not f.get("geometry"):
             continue
-        c = shape(f["geometry"]).centroid
+        g = shape(f["geometry"])
+        c = g.centroid
         p = f["properties"]
         lon.append(c.x)
         lat.append(c.y)
-        # Shape__Area is Web Mercator m²; scale by cos²(lat) to ground m²
-        area.append((p.get("Shape__Area") or 0) * math.cos(math.radians(c.y)) ** 2)
-        hgt.append(max(p.get("approx_hgt") or 0, 0) * 0.3048)
+        if "Shape__Area" in p or "approx_hgt" in p:
+            # Shape__Area is Web Mercator m²; scale by cos²(lat) to ground m²
+            area.append((p.get("Shape__Area") or 0) * math.cos(math.radians(c.y)) ** 2)
+            hgt.append(max(p.get("approx_hgt") or 0, 0) * 0.3048)
+        else:
+            area.append(footprints.local_geometry(g, frame).area)
+            hgt.append(max(p.get("height_attr_m") or 0, 0))
     e, n = frame.to_local(np.asarray(lon), np.asarray(lat))
     sx, sy = cam.world_to_screen(e, n, 0.0)
     return np.asarray(sx) - x_origin, np.asarray(sy) - y_origin, np.asarray(area), np.asarray(hgt)
@@ -164,7 +179,7 @@ def green_share(render):
 
 
 def plan():
-    from pixelphilly.browser_render import Renderer
+    from pixelmedia.browser_render import Renderer
 
     items = []
     for region in REGIONS:
@@ -293,8 +308,8 @@ def generate(limit, chunk, workers, seed, only_rejected=False, terrains=None):
     print(f"{len(todo)} edits; estimated ~{est / 60:.0f} H100-min (~${est / 3600 * H100_PER_HOUR:.2f})")
     if not todo:
         return
-    print("environment:", modal.Function.from_name("pixel-philly", "check_env").remote())
-    editor = modal.Cls.from_name("pixel-philly", "Editor")()
+    print("environment:", modal.Function.from_name("pixel-media", "check_env").remote())
+    editor = modal.Cls.from_name("pixel-media", "Editor")()
     chunks = [todo[i:i + chunk] for i in range(0, len(todo), chunk)]
     lock = threading.Lock()
     stats = {"gpu_seconds": 0.0, "images": 0, "load": []}
@@ -487,7 +502,7 @@ def filter_cmd():
             "target_model": MODEL_ID, "lightning": LIGHTNING_ID, "style_lora": None,
             "prompt": PROMPT, "steps": g["steps"], "cfg": g["cfg"], "seed": g["seed"],
             "gpu_seconds": g["seconds"], "generated_at": g["at"],
-            "postprocess": "pixelphilly.waterpaint repaint of mapped water (render color model); "
+            "postprocess": "pixelmedia.waterpaint repaint of mapped water (render color model); "
                            "trainset_clean.remove_invented_specks (cars and confetti -> 9 px median)",
             "scores": s, "features": v["features"],
         }

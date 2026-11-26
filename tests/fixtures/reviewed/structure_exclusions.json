@@ -1,0 +1,27 @@
+{
+  "about": "LiDAR structures (objects with no footprint, ids s<region>-<part>) that the 2022 LiDAR saw but the 2024 aerial shows gone, and that the photo check kept. Each entry is a reviewed lon/lat point; the structure region within 5 m of it is dropped in scripts/05_build_scene.py (pixelmedia.reviewed).",
+  "entries": [
+    {
+      "id": "manayunk_canal_rubble",
+      "area": "roxborough",
+      "lonlat": [
+        -75.23824,
+        40.03373
+      ],
+      "reason": "Roxborough structure s858 (42,345 m², 21 m) on the strip between the Schuylkill and the Manayunk Canal. The 2024 aerial shows a demolition and rubble field, with no 21 m structure; the 2022 LiDAR object is gone.",
+      "source": "City 2024 3-inch aerial, output/review/roxborough_structure_s858.jpg",
+      "reviewed": "2026-11-03"
+    },
+    {
+      "id": "ben_franklin_pa_anchorage_stub",
+      "area": "south_lidar",
+      "lonlat": [
+        -75.140691,
+        39.953808
+      ],
+      "reason": "South_lidar structure s585 (two parts, 48 m², 52-53 m) at the Ben Franklin Bridge's PA anchorage. It is a fragment of a real structure, the anchorage, left after the deck corridor removed the rest; on its own it renders and draws as a thin 52 m pole standing on the bridge approach. The 2024 aerial shows small anchorage houses beside the deck, not a pole.",
+      "source": "City 2024 3-inch aerial, output/review/bridges/nj/aerial_bfb_anch.jpg; render output/review/bridges/nj/render_new/cmp_bfb_pa.jpg",
+      "reviewed": "2026-11-09"
+    }
+  ]
+}

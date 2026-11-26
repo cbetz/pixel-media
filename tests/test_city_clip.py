@@ -9,8 +9,8 @@ import pytest
 from shapely.geometry import MultiPolygon, Point, Polygon, box, mapping
 from shapely.ops import unary_union
 
-from pixelphilly import projection
-from pixelphilly.projection import (
+from pixelmedia import projection
+from pixelmedia.projection import (
     IsoCamera, LocalFrame, area_screen_polygon, area_setup, frame_lattice, load_config, render_extent_wgs84,
     render_ground_polygon, swept_screen_polygon,
 )
@@ -164,7 +164,7 @@ def test_existing_regions_unchanged(name, count):
 def test_outline_coords_handles_split_render_tiles():
     # With clipping, a render tile's kept frames can be two separate pieces
     # (southwest's first build crashed on reach.exterior, Nov. 2)
-    from pixelphilly.projection import outline_coords
+    from pixelmedia.projection import outline_coords
 
     one = box(0, 0, 2, 1)
     assert outline_coords(one).tolist() == [list(c) for c in one.exterior.coords]
