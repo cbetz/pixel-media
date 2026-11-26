@@ -39,7 +39,7 @@ import { addInertia } from "./inertia.js";
 // tree mask was built for the cut too (overlays/<version>/trees/, none yet).
 // A Map, not an object: a map.json is a file, and a version called
 // "constructor" must find nothing.
-const TRANSIT_CUTS = new Map([["t2-inside", { trees: false }], ["t3-style", { trees: false }]]);
+const TRANSIT_CUTS = new Map([["t2-inside", { trees: false }], ["t3-style", { trees: false }], ["t4-tracks", { trees: false }]]);
 // The weather is the same over every cut of this map, and has no file per
 // cut: it is on for all of them, and reads one file that is there while the
 // feed runs (a missing one draws nothing: weather.js).
