@@ -12,6 +12,12 @@ Three kinds of test:
   right pixel. The live layers are on where their files are, read only those
   files, and are off where they are not or where they are switched off.
 
+The test site is laid out as a site is: the map at the default version is a
+cut with vehicle files (a site is given v1, and v1 has them), so its page
+shows both layers and asks for both layers' files. Beside it stand a second
+cut that viewer.js names, with vehicle files of its own, and a cut that
+viewer.js does not name, which has none and whose page asks for none.
+
 Nothing here leaves the machine. The browser cannot resolve any host but
 127.0.0.1, and the geocoder is answered from its recorded answers
 (tests/fixtures/geocoder/recorded.json). No feed is asked: the vehicle and
@@ -70,18 +76,35 @@ DEFAULT_VERSION = _js_const("DEFAULT_VERSION")
 GIVEN = sorted(p for p in VIEWER.iterdir() if p.suffix in {".html", ".js", ".css"})
 LAYER_FILES = {"transit.js", "transit_core.js", "weather.js", "live.css"}
 
-# The cuts whose vehicle files have been built, as viewer.js names them (TRANSIT_CUTS), and the folder of
-# the timetable release the layer reads (transit.js)
+# The cuts whose vehicle files have been built, as viewer.js names them (TRANSIT_CUTS, one line of the file),
+# and the folder of the timetable release the layer reads (transit.js). The default version is one of them: a
+# site is given v1 with its vehicle files (test_the_default_version_is_a_named_cut_and_the_tests_cuts_are_what_they_say)
 TRANSIT_CUTS = re.findall(r'\["([^"]+)", \{', re.search(r"^const TRANSIT_CUTS = new Map\(\[(.*)\]\);$",
                                                         (VIEWER / "viewer.js").read_text(), re.M).group(1))
-CUT = TRANSIT_CUTS[0]
+# The tests' second cut with vehicle files: a cut viewer.js names that is NOT the default version, so that a
+# test can tell whose masks a page asked for. It is picked by name and not by its place in the line: where the
+# default version stands in that line, first or last, is nobody's promise, and no test may hang on it. (Were
+# the default version the only cut named, this would be the default version too, and the tests of a second
+# cut would say of it what the tests of the default version say already.)
+CUT = min((name for name in TRANSIT_CUTS if name != DEFAULT_VERSION), default=DEFAULT_VERSION)
+# A cut viewer.js does not name: it has no vehicle files, and its page shows the map as it was before there
+# was a vehicle layer
+UNNAMED = "cut-not-named"
 GTFS = _js_const("GTFS_RELEASE", "transit.js")
 TRANSIT_CREDIT, WEATHER_CREDIT = _const("TRANSIT_CREDIT"), _const("WEATHER_CREDIT")
 # What a page asks for where a layer is on, beyond the map's own files
 WEATHER_FILES = ["/viewer/live.css", "/viewer/weather.js", "/output/live/weather.json"]
-TRANSIT_FILES = ["/viewer/live.css", "/viewer/transit.js", "/viewer/transit_core.js", "/output/live/vehicles.json",
-                 f"/output/{DEFAULT_AREA}/transit/{GTFS}/routes.json", f"/output/{DEFAULT_AREA}/transit/sprites.json",
-                 f"/output/{DEFAULT_AREA}/transit/sprites.png", f"/output/{DEFAULT_AREA}/overlays/{CUT}/occlusion.json"]
+
+
+def _vehicle_files(version=DEFAULT_VERSION):
+    """What a page of the cut `version` asks for where the vehicle layer is on, beyond the map's own files,
+    while nobody is in the feed: the layer's code and style rules, the feed's file, the routes' index, the
+    sprites, the cut's own mask index, and the track of the one rail line (read at the start: a train may be
+    on any line's track). A route's shapes and the mask's tiles are asked for only once a vehicle is there."""
+    transit = f"/output/{DEFAULT_AREA}/transit"
+    return ["/viewer/live.css", "/viewer/transit.js", "/viewer/transit_core.js", "/output/live/vehicles.json",
+            f"{transit}/{GTFS}/routes.json", f"{transit}/sprites.json", f"{transit}/sprites.png",
+            f"/output/{DEFAULT_AREA}/overlays/{version}/occlusion.json", f"{transit}/{GTFS}/routes/MED.json"]
 
 
 # --- fixtures ---------------------------------------------------------------------
@@ -104,6 +127,8 @@ def browser():
 # A weather report with nothing in it: no rain, no snow, and a temperature that failed the weather service's
 # own check. With it the site's pages look as they did without the weather layer (nothing falls, no badge),
 # so the tests of the map page stand as they were; a test of the weather answers the request itself (_live).
+# The vehicles have no such silence: where their layer is on, its line under the search box always says
+# something. The site's own feed file is a good one with nobody in it (write_quiet_feed), and the line says so.
 QUIET = {"fetched": 0, "observed": 0, "station": "KPHL", "kind": None, "intensity": None, "text": "", "temp_c": None,
          "night": None, "thunder": False}
 RAIN = {"station": "KPHL", "kind": "rain", "intensity": "moderate", "text": "Rain", "temp_c": 7.2, "night": False, "thunder": False}
@@ -165,17 +190,38 @@ def clock_text(unix_s):
     return f"{t.hour % 12 or 12}:{t.minute:02d} {'a.m.' if t.hour < 12 else 'p.m.'}"
 
 
-def write_layers(root, cut):
+def write_quiet_feed(root):
+    """output/live/vehicles.json of the site at `root` as the feed would have written it this second: a good
+    file with nobody in it (D9). The page of a cut that has vehicle files then says that no vehicle is on
+    the map, and asks for no route's shapes and no mask tile; a test of the vehicles answers the request
+    itself (_live). Returns the file's "fetched".
+
+    Written anew for every page (open_page), as the feed writes it every 15 s: read two minutes later, the
+    same file is a feed that has stopped, and the line says that instead."""
+    data = feed()
+    path = root / "output" / "live" / "vehicles.json"
+    new = path.with_name("vehicles.json.new")
+    new.write_text(json.dumps(data))
+    new.replace(path)      # in one step: the server never reads half a file
+    return data["fetched"]
+
+
+def write_layers(root, cuts):
     """The two layers' files as scripts 35, 36 and 37 lay them out, beside the maps of the site at `root`:
-    a quiet weather report, and for the cut `cut` the routes, sprites and building mask."""
+    a quiet weather report and a feed file with nobody in it, the routes and the sprites (one set for the
+    area, whichever cut is shown), and for each cut of `cuts` its own building mask. `cuts`: the names of
+    the cuts, or one name (tests/test_site.py makes a site of one cut with this)."""
     from PIL import Image, ImageDraw
 
+    cuts = [cuts] if isinstance(cuts, str) else list(cuts)
     out = root / "output"
     (out / "live").mkdir(parents=True)
     (out / "live" / "weather.json").write_text(json.dumps(QUIET))
+    write_quiet_feed(root)
     transit = out / DEFAULT_AREA / "transit"
     (transit / GTFS / "routes").mkdir(parents=True)
-    index = {"gtfs_release": GTFS, "map_version": cut, "rail_lines": {"Media/Wawa": "MED"}, "city": drawn_ground(),
+    # "map_version": the cut the routes were built on (scripts/35_build_transit.py); the page does not read it
+    index = {"gtfs_release": GTFS, "map_version": cuts[0], "rail_lines": {"Media/Wawa": "MED"}, "city": drawn_ground(),
              "routes": {rid: {"kind": kind, "color": "#DC2E6B", "name": rid, "short": rid} for rid, (kind, _) in ROUTES.items()},
              "credit": "Made up by the viewer's tests."}
     (transit / GTFS / "routes.json").write_text(json.dumps(index))
@@ -191,28 +237,32 @@ def write_layers(root, cut):
                                     "ax": 24, "ay": 12} for b in (0, 90, 180, 270)]}
     sheet.save(transit / "sprites.png")
     (transit / "sprites.json").write_text(json.dumps({"meters_per_pixel": 0.293, "ground_to_px": GROUND_TO_PX, "kinds": kinds}))
-    # The mask pyramid: every tile of its three levels, black but for the one building
-    overlay = out / DEFAULT_AREA / "overlays" / cut
-    for level in MASK_LEVELS:
-        shrink = 2 ** (max(MASK_LEVELS) - level)
-        folder = overlay / "occlusion_files" / str(level)
-        folder.mkdir(parents=True)
-        for ty in range(-(-vs.HEIGHT // shrink // 512)):
-            for tx in range(-(-vs.WIDTH // shrink // 512)):
-                tile = Image.new("1", (min(512, vs.WIDTH // shrink - 512 * tx), min(512, vs.HEIGHT // shrink - 512 * ty)), 0)
-                x0, y0, x1, y1 = (v // shrink for v in MASKED)
-                ImageDraw.Draw(tile).rectangle([x0 - 512 * tx, y0 - 512 * ty, x1 - 512 * tx - 1, y1 - 512 * ty - 1], fill=1)
-                tile.save(folder / f"{tx}_{ty}.png")
-    (overlay / "occlusion.json").write_text(json.dumps({"map_version": cut, "dzi": "occlusion.dzi", "levels": MASK_LEVELS,
-                                                         "tile_size": 512, "width": vs.WIDTH, "height": vs.HEIGHT}))
+    # The mask pyramid of each cut: every tile of its three levels, black but for the one building
+    for cut in cuts:
+        overlay = out / DEFAULT_AREA / "overlays" / cut
+        for level in MASK_LEVELS:
+            shrink = 2 ** (max(MASK_LEVELS) - level)
+            folder = overlay / "occlusion_files" / str(level)
+            folder.mkdir(parents=True)
+            for ty in range(-(-vs.HEIGHT // shrink // 512)):
+                for tx in range(-(-vs.WIDTH // shrink // 512)):
+                    tile = Image.new("1", (min(512, vs.WIDTH // shrink - 512 * tx), min(512, vs.HEIGHT // shrink - 512 * ty)), 0)
+                    x0, y0, x1, y1 = (v // shrink for v in MASKED)
+                    ImageDraw.Draw(tile).rectangle([x0 - 512 * tx, y0 - 512 * ty, x1 - 512 * tx - 1, y1 - 512 * ty - 1], fill=1)
+                    tile.save(folder / f"{tx}_{ty}.png")
+        (overlay / "occlusion.json").write_text(json.dumps({"map_version": cut, "dzi": "occlusion.dzi", "levels": MASK_LEVELS,
+                                                             "tile_size": 512, "width": vs.WIDTH, "height": vs.HEIGHT}))
     return index
 
 
 @pytest.fixture(scope="module")
 def site(tmp_path_factory):
-    """The viewer beside a synthetic map at the default area and version, on a free loopback port, with a
-    quiet weather report; and a second cut of the same map, named as viewer.js names the cuts that have
-    vehicle files, with made-up files of that kind (write_layers)."""
+    """The viewer beside a synthetic map, on a free loopback port, laid out as a site is. The map at the
+    default area and version is a cut with vehicle files, made up here (write_layers), with a quiet weather
+    report and a feed file with nobody in it. Beside it, as other versions of the same map: the tests' second
+    cut that viewer.js names (CUT), with a building mask of its own; a cut that viewer.js does not name
+    (UNNAMED), which has no vehicle files; and an older map.json without an outline, not named either.
+    site.maps: the map.json of each of the first three, by version."""
     root = tmp_path_factory.mktemp("viewer_site")
     vs.link_viewer(root)
     meta = vs.write_map(root, DEFAULT_VERSION, name=DEFAULT_AREA)
@@ -220,21 +270,49 @@ def site(tmp_path_factory):
     vs.write_map(root, "v-no-outline", name=DEFAULT_AREA, boundary=False, data_credits=None, data_sources=None,
                  credits="Data: something. No origin line here.", stage=None, preview=None, description=None,
                  label="An older map", build_id=None, built_at=None, frames=None)
-    cut = vs.write_map(root, CUT, name=DEFAULT_AREA, label="A cut with vehicle files")
-    write_layers(root, CUT)
-    # The same cut once more under another area's name (its tiles are a link): a map that is not this town's
+    # The same map as the default version's, under a name viewer.js does not know: what differs is the name alone
+    unnamed = vs.write_map(root, UNNAMED, name=DEFAULT_AREA, label="A cut that viewer.js does not name")
+    cut = meta if CUT == DEFAULT_VERSION else vs.write_map(root, CUT, name=DEFAULT_AREA, label="A cut with vehicle files")
+    write_layers(root, list(dict.fromkeys([DEFAULT_VERSION, CUT])))
+    # The second cut once more under another area's name (its tiles are a link): a map that is not this town's
     (root / "output" / "elsewhere" / "tiles").mkdir(parents=True)
     (root / "output" / "elsewhere" / "tiles" / CUT).symlink_to(root / "output" / DEFAULT_AREA / "tiles" / CUT, target_is_directory=True)
     with vs.serve(root) as base:
-        yield SimpleNamespace(root=root, base=base, meta=meta, map=f"{base}/viewer/index.html", cut=cut,
+        yield SimpleNamespace(root=root, base=base, meta=meta, map=f"{base}/viewer/index.html", cut=cut, unnamed=unnamed,
+                              maps={DEFAULT_VERSION: meta, CUT: cut, UNNAMED: unnamed},
                               about=f"{base}/viewer/about.html", host=urllib.parse.urlparse(base).netloc)
+
+
+# In the page: has its vehicle layer, where it shows one, had its first answer? viewer.js adds the layers'
+# style rules in the turn in which it makes the map (so the link is there, or is not, before the map is open),
+# and makes the vehicles' line before the weather's (test_live_layers_load_only_behind_their_gates holds that
+# order): a page that has the weather's line and no vehicles' line shows no vehicles
+SETTLED = """() => { if (!document.querySelector('link[href="live.css"]')) return true;
+  const t = document.getElementById('transit-status'), w = document.getElementById('weather-status');
+  return t ? !['', 'Loading live transit…'].includes(t.textContent) : w !== null; }"""
+
+
+def _wait(page, tiles=True):
+    """Until the map is open (vs.wait_for_map) and the page's vehicle layer, where it shows one, has had its
+    first answer: its files and the feed's have been asked for by then, and its line under the search box
+    says what it found. The default map shows vehicles, so without this a test that lists what a page asked
+    for, or measures the bar, would do so while the layer is still starting."""
+    vs.wait_for_map(page, tiles=tiles)
+    page.wait_for_function(SETTLED)
+
+
+def _no_vehicles_line(site):
+    """What the vehicle layer says of the site's own feed file: a good file with nobody in it (D9)."""
+    fetched = json.loads((site.root / "output" / "live" / "vehicles.json").read_text())["fetched"]
+    return f"No SEPTA vehicles on the map right now; updated at {clock_text(fetched)}"
 
 
 @pytest.fixture
 def open_page(browser, site):
     """open_page(url=..., **context options) -> page, with every request,
     console message and page error recorded on page.seen. Reduced motion by
-    default, so the map jumps instead of gliding and positions are exact."""
+    default, so the map jumps instead of gliding and positions are exact.
+    The site's feed file is written anew first (write_quiet_feed)."""
     contexts = []
 
     def make(url=None, *, wait=True, answers="recorded", **options):
@@ -256,9 +334,10 @@ def open_page(browser, site):
         page.on("pageerror", lambda e: page.seen.errors.append(str(e)))
         if answers == "recorded":
             vs.answer_census(ctx, seen=page.seen.census)
+        write_quiet_feed(site.root)
         page.goto(url or site.map)
         if wait:
-            vs.wait_for_map(page, tiles=wait != "open")  # wait="open": the image is open, its tiles may still be loading
+            _wait(page, tiles=wait != "open")  # wait="open": the image is open, its tiles may still be loading
         return page
 
     yield make
@@ -307,7 +386,7 @@ def _live(open_page, url, *, weather=None, vehicles=None, map_json=None, offline
     page.route("**/output/live/vehicles.json", answer("vehicles"))
     page.goto(url)
     if wait:
-        vs.wait_for_map(page, tiles=wait != "open")
+        _wait(page, tiles=wait != "open")
     return page
 
 
@@ -723,10 +802,39 @@ def test_live_layers_load_only_behind_their_gates():
     for rule in own:
         assert rule not in shared, f"viewer.css has a rule for {rule}"
     # The cuts named here have their files where this machine has built them: a cut named without its
-    # masks would show "unavailable", one built and not named would show nothing
+    # masks would show "unavailable", one built and not named would show nothing. So the default version
+    # is named wherever its masks are on this machine. (A fresh clone has no output/ at all and has built
+    # nothing: there the line is held by what follows this test, and by the pages of the test site.)
     built = REPO_ROOT / "output" / DEFAULT_AREA / "overlays"
     if built.is_dir():
         assert sorted(p.name for p in built.iterdir() if (p / "occlusion.json").exists()) == sorted(TRANSIT_CUTS)
+
+
+def test_the_default_version_is_a_named_cut_and_the_tests_cuts_are_what_they_say():
+    # A site is given the default version and its vehicle files with it, so viewer.js names it among the
+    # cuts that have them: on this machine, on a site, and on a fresh clone alike. Where in the line it
+    # stands is nobody's promise: the line makes a Map, and it is read here as a set of names
+    src = (VIEWER / "viewer.js").read_text()
+    line = re.findall(r"^const TRANSIT_CUTS = .*$", src, re.M)
+    assert len(line) == 1 and line[0].endswith("]);"), "one line: scripts/45_build_site.py and the tests read it as one"
+    assert line[0].count('["') == len(TRANSIT_CUTS) == len(set(TRANSIT_CUTS)), "every entry is read, and no cut is named twice"
+    # The whole line has the one form the tests and scripts/45_build_site.py read, entry by entry: a cut named
+    # in another way (in single quotes, say) would be a cut for the page and none for them ...
+    entry = r'\["[A-Za-z0-9][A-Za-z0-9._-]{0,39}", \{ trees: (?:true|false) \}\]'
+    assert re.fullmatch(rf"const TRANSIT_CUTS = new Map\(\[{entry}(?:, {entry})*\]\);", line[0]), \
+        'every entry of the line is written ["<name>", { trees: true|false }], the entries joined by ", "'
+    # ... and no other statement adds a cut to it: the code names it twice, in that line and where the gate looks a version up
+    code = "\n".join(re.sub(r"(^|\s)//.*$", "", ln) for ln in src.split("\n"))
+    assert code.count("TRANSIT_CUTS") == 2 and "TRANSIT_CUTS.get(meta.version)" in code
+    assert DEFAULT_VERSION in TRANSIT_CUTS
+    # The tests' second cut with vehicle files is another one than the default version, never the default
+    # version by accident of the line's order (it is the default version only where no other cut is named)
+    assert CUT in TRANSIT_CUTS and (CUT != DEFAULT_VERSION or TRANSIT_CUTS == [DEFAULT_VERSION])
+    assert WITH_VEHICLES == ([DEFAULT_VERSION, CUT] if CUT != DEFAULT_VERSION else [DEFAULT_VERSION])
+    # ... and the two cuts the test site takes for cuts without vehicle files are not named. (The preview
+    # the tile builder's own test pattern is cut as is not named either: test_tile_builders_test_pattern_in_the_page)
+    assert not {UNNAMED, "v-no-outline"} & set(TRANSIT_CUTS)
+    assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}", UNNAMED), "a name the pages take from ?v="
 
 
 def test_geocoder_default_is_the_census_and_the_county_locator_is_off():
@@ -760,7 +868,8 @@ def test_page_loads_pans_and_asks_only_its_own_server(open_page, site):
     assert page.title() == f"Pixel Media: {site.meta['label']}"
     assert page.locator("#kind").inner_text().lower() == "test pattern"  # the map says it is one
     assert page.locator("#credits-summary").inner_text() == "Test pattern · credits"
-    assert page.locator("#credits").text_content() == f"{site.meta['credits']} {WEATHER_CREDIT}"
+    # The default version is a cut with vehicle files: the credits name both layers' sources
+    assert page.locator("#credits").text_content() == f"{site.meta['credits']} {TRANSIT_CREDIT} {WEATHER_CREDIT}"
     # Opens on State Street, at 2 map px per screen px, and writes the view into the address
     start = page.evaluate(vs.VIEW)
     sx, sy = vs.true_px(-75.39104, 39.91815)
@@ -797,7 +906,9 @@ def test_page_loads_pans_and_asks_only_its_own_server(open_page, site):
     # Everything it asked for came from the server that served it, and it is
     # exactly these files plus tiles: no counter, no font, and of the live
     # layers the weather's three (its code, the layers' style rules and the
-    # report), since this cut has no vehicle files
+    # report) and the vehicles' (their code, the feed's file, and what was
+    # built for the map and for this cut: _vehicle_files). Nobody is in the
+    # feed, so no route's shapes and not one tile of the building mask
     assert _outside(page, site) == []
     assert page.seen.failed == [], page.seen.failed
     assert page.seen.errors == [], page.seen.errors
@@ -805,11 +916,19 @@ def test_page_loads_pans_and_asks_only_its_own_server(open_page, site):
     paths = [urllib.parse.urlparse(u).path for u in page.seen.requests]
     tiles = [p for p in paths if "/map_files/" in p]
     base = f"/output/{DEFAULT_AREA}/tiles/{DEFAULT_VERSION}"
-    assert sorted(set(paths) - set(tiles)) == sorted([
+    assert sorted(set(paths) - set(tiles)) == sorted({
         "/viewer/index.html", "/viewer/viewer.css", "/viewer/vendor/openseadragon.min.js", "/viewer/viewer.js",
         "/viewer/mapfile.js", "/viewer/projection.js", "/viewer/geocode.js", "/viewer/inertia.js",
-        f"{base}/map.json", f"{base}/map.dzi", *WEATHER_FILES])
-    assert page.locator("#transit-status").count() == 0 and page.locator(".transit-layer").count() == 0
+        f"{base}/map.json", f"{base}/map.dzi", *WEATHER_FILES, *_vehicle_files()})
+    assert _vehicle_files() == [
+        "/viewer/live.css", "/viewer/transit.js", "/viewer/transit_core.js", "/output/live/vehicles.json",
+        f"/output/{DEFAULT_AREA}/transit/{GTFS}/routes.json", f"/output/{DEFAULT_AREA}/transit/sprites.json",
+        f"/output/{DEFAULT_AREA}/transit/sprites.png", f"/output/{DEFAULT_AREA}/overlays/{DEFAULT_VERSION}/occlusion.json",
+        f"/output/{DEFAULT_AREA}/transit/{GTFS}/routes/MED.json"]
+    # The vehicles' layer is there and its line says what the feed's file says: nobody on the map
+    assert page.locator(".transit-layer").count() == 1 and page.locator(".transit-tip").is_hidden()
+    assert page.locator("#transit-status").text_content() == _no_vehicles_line(site)
+    assert page.locator("#transit-status").get_attribute("aria-live") == "polite" and page.evaluate(VEHICLES) == []
     assert page.locator("#weather-status").text_content() == "" and page.locator("#temp").is_hidden()
     assert len(tiles) > 20 and all(p.startswith(f"{base}/map_files/") and p.endswith(".webp") for p in tiles)
     # Tile addresses carry a stamp of the build, so a preview cut again in
@@ -1162,9 +1281,13 @@ def test_offline_copy_never_searches(open_page, site):
 
 def test_phone_layout_keeps_everything_on_screen(open_page, site):
     page = open_page(viewport={"width": 390, "height": 844}, device_scale_factor=3, is_mobile=True, has_touch=True)
-    boxes = {sel: page.locator(sel).bounding_box() for sel in (".bar", "#q", "#search button", ".controls", ".credits", "#zoom-in")}
+    # The vehicles' line is one of the bar's now (the default map shows vehicles), under the search field
+    boxes = {sel: page.locator(sel).bounding_box() for sel in (".bar", "#q", "#search button", ".controls", ".credits", "#zoom-in",
+                                                               "#transit-status")}
     for sel, b in boxes.items():
         assert b and b["x"] >= 0 and b["y"] >= 0 and b["x"] + b["width"] <= 390 and b["y"] + b["height"] <= 844, (sel, b)
+    assert page.locator("#transit-status").text_content() == _no_vehicles_line(site)
+    assert _within(boxes["#transit-status"], boxes[".bar"]) and boxes["#transit-status"]["y"] >= boxes["#q"]["y"] + boxes["#q"]["height"]
     assert boxes["#zoom-in"]["width"] >= 40 and boxes["#search button"]["height"] >= 32  # big enough to tap
     # The bar, the buttons and the credits don't cover one another
     def overlap(a, b):
@@ -1200,7 +1323,7 @@ def _with_map_json(open_page, site, url=None, **options):
         page.on("dialog", lambda d: (page.dialogs.append(d.message), d.dismiss()))
         page.goto(url or site.map)
         if wait:
-            vs.wait_for_map(page)
+            _wait(page)
         return page
 
     return with_map
@@ -1220,9 +1343,15 @@ def test_a_note_with_markup_is_shown_as_text(open_page, site, options):
                          " document.scripts.length]") == [0, 0, scripts]
     assert page.title() == f"Pixel Media: {label}" and page.dialogs == []
     assert page.locator("#kind").inner_text().lower() == "test pattern"   # the page is otherwise as it was
+    # ... which is the default map with both layers: the map's files, the weather's three and the vehicles'
+    # (nobody is in the feed), by name, and not one more
     asked = {urllib.parse.urlparse(u).path.rsplit("/", 1)[-1] for u in page.seen.requests if "/map_files/" not in u}
     assert asked == {"index.html", "viewer.css", "openseadragon.min.js", "viewer.js", "mapfile.js", "projection.js",
-                     "geocode.js", "inertia.js", "map.json", "map.dzi", "live.css", "weather.js", "weather.json"}
+                     "geocode.js", "inertia.js", "map.json", "map.dzi", "live.css", "weather.js", "weather.json",
+                     "transit.js", "transit_core.js", "vehicles.json", "routes.json", "MED.json", "sprites.json",
+                     "sprites.png", "occlusion.json"}
+    assert asked == {p.rsplit("/", 1)[-1] for p in (*_map_files(), *WEATHER_FILES, *_vehicle_files())}
+    assert page.locator("#transit-status").text_content() == _no_vehicles_line(site)
     assert _outside(page, site) == [] and page.seen.errors == [] and page.seen.bad == [] and page.seen.failed == []
     box, bar = badge.bounding_box(), page.locator(".bar").bounding_box()
     assert bar["x"] <= box["x"] and box["x"] + box["width"] <= bar["x"] + bar["width"]
@@ -1431,10 +1560,15 @@ def test_rain_falls_when_the_report_says_so_and_the_words_name_the_airport(open_
     box, bar = _box(page, "#temp"), _box(page, ".bar")
     assert box["y"] == 12 and box["x"] + box["width"] == 1280 - 12 and _apart(box, bar) and _apart(box, _box(page, ".controls"))
     assert page.evaluate("document.getElementById('temp').parentElement.tagName") == "BODY"
-    # The source is credited, the page asked its own server only, and for the weather's three files
-    assert page.locator("#credits").text_content() == f"{site.meta['credits']} {WEATHER_CREDIT}"
+    # The source is credited (after the vehicles': this is the default map, which shows both layers), the
+    # page asked its own server only, and of the weather for its three files. The vehicles' line stands
+    # beside the weather's, each a line of its own in the bar
+    assert page.locator("#credits").text_content() == f"{site.meta['credits']} {TRANSIT_CREDIT} {WEATHER_CREDIT}"
     assert "National Weather Service" in WEATHER_CREDIT and "Philadelphia International Airport" in WEATHER_CREDIT
-    assert _asked(page) == sorted([*_map_files(), *WEATHER_FILES])
+    assert _asked(page) == sorted({*_map_files(), *WEATHER_FILES, *_vehicle_files()})
+    assert [p for p in _asked(page) if "weather" in p] == ["/output/live/weather.json", "/viewer/weather.js"]
+    assert page.locator("#transit-status").text_content() == _no_vehicles_line(site)
+    assert _apart(_box(page, "#transit-status"), _box(page, "#weather-status")) and _within(_box(page, "#weather-status"), bar)
     assert _outside(page, site) == [] and page.seen.bad == [] and page.seen.failed == [] and page.seen.errors == []
     assert [c for c in page.seen.console if c[0] == "error"] == []
     # It falls: the streaks (the canvas's nearly opaque pixels, over the faint wash) are many, and a
@@ -1481,9 +1615,11 @@ def test_on_a_narrow_screen_the_badge_sits_in_the_title_row(open_page, site):
     page.wait_for_selector("#temp:not([hidden])")
     assert page.evaluate("[...document.querySelector('.bar .title').children].map((el) => el.id || el.tagName)") \
         == ["H1", "kind", "temp", "note"]
-    b = {sel: _box(page, sel) for sel in (".bar", "h1", "#kind", "#note", "#q", "#temp", "#weather-status")}
+    # (the vehicles' line is in the bar too: this is the default map, which shows both layers)
+    b = {sel: _box(page, sel) for sel in (".bar", "h1", "#kind", "#note", "#q", "#temp", "#weather-status", "#transit-status")}
     assert all(_within(b[sel], b[".bar"]) for sel in b if sel != ".bar"), b
-    assert all(_apart(b["#temp"], b[sel]) for sel in ("h1", "#kind", "#note", "#q", "#weather-status")), b
+    assert all(_apart(b["#temp"], b[sel]) for sel in ("h1", "#kind", "#note", "#q", "#weather-status", "#transit-status")), b
+    assert _apart(b["#weather-status"], b["#transit-status"]), b
     assert b["#temp"]["y"] < b["h1"]["y"] + b["h1"]["height"] and b["#temp"]["x"] > b["#kind"]["x"], "on the title's line"
     assert b["#temp"]["x"] + b["#temp"]["width"] == pytest.approx(b[".bar"]["x"] + b[".bar"]["width"] - 9, abs=1.5), "at its right end"
     assert b["#note"]["y"] >= b["#temp"]["y"] + b["#temp"]["height"], "the note goes under the title's line, as without a badge"
@@ -1598,7 +1734,9 @@ def test_a_kind_of_weather_can_be_switched_on_by_hand_on_this_machine_only(open_
         page.wait_for_function(f"({PAINTED})() > 0.99")
         assert page.locator("#weather-status").text_content() == line, query
         assert page.locator("#temp").is_hidden(), "the badge still shows the report, and the report has no temperature"
-        assert _asked(page) == sorted([*_map_files(), *WEATHER_FILES]) and page.seen.errors == []
+        # a kind switched on asks for nothing more than the default map asks for anyway: both layers' files
+        assert _asked(page) == sorted({*_map_files(), *WEATHER_FILES, *_vehicle_files()}) and page.seen.errors == []
+        assert page.seen.bad == [] and page.locator("#transit-status").text_content() == _no_vehicles_line(site)
     # the badge of a forced kind is the real report's
     page = _live(open_page, site.map + "?weather=snow", weather=_report(kind=None, text="Clear", temp_c=20), **MOVING)
     page.wait_for_selector("#temp:not([hidden])")
@@ -1615,23 +1753,38 @@ def test_a_kind_of_weather_can_be_switched_on_by_hand_on_this_machine_only(open_
     page = open_page("about:blank", wait=False, **MOVING)
     other = _as_another_host(page, site)
     page.goto(other + "?weather=snow&intensity=heavy")
-    vs.wait_for_map(page)
+    _wait(page)
     page.wait_for_function("document.querySelector('.weather-layer') !== null")
     page.wait_for_timeout(400)
     assert page.evaluate("location.hostname") == "map.invalid"
     assert page.evaluate(PAINTED) == 0 and page.locator("#weather-status").text_content() == ""
     assert {urllib.parse.urlparse(u).netloc for u in page.seen.requests} == {"map.invalid"} and page.seen.errors == []
     assert "/output/live/weather.json" in _asked(page)
+    # (the map there is the default one, with its vehicles' line, and nothing of it failed under that name)
+    assert page.locator("#transit-status").text_content() == _no_vehicles_line(site) and page.seen.bad == []
 
 
 def test_weather_off_asks_for_nothing_of_the_weather(open_page, site):
+    weather = "[document.querySelectorAll('.weather-layer, #temp, #weather-status').length," \
+              " document.querySelectorAll('link[rel=stylesheet]').length]"
+    # On the default map, which shows vehicles: no weather code and no report. What is left of the layers
+    # is the vehicles' (their style rules are the file the weather's are in), and the credits name no
+    # weather source
     page = _live(open_page, site.map + "?weather=off", weather=_report(), **MOVING)
     page.wait_for_timeout(500)
-    # no code, no style rules, no report; the page is the map as it was, and the credits name no weather source
-    assert _asked(page) == sorted(_map_files())
-    assert page.evaluate("[document.querySelectorAll('.weather-layer, #temp, #weather-status').length,"
-                         " document.querySelectorAll('link[rel=stylesheet]').length]") == [0, 1]
-    assert page.locator("#credits").text_content() == site.meta["credits"]
+    assert _asked(page) == sorted({*_map_files(), *_vehicle_files()})
+    assert not [p for p in _asked(page, tiles=True) if "weather" in p]
+    assert page.evaluate(weather) == [0, 2]
+    assert page.locator("#credits").text_content() == f"{site.meta['credits']} {TRANSIT_CREDIT}"
+    assert page.locator("#transit-status").text_content() == _no_vehicles_line(site)
+    assert page.seen.errors == [] and page.seen.bad == [] and _outside(page, site) == []
+    # On a cut that has no vehicle layer nothing of either layer is left: no code, no style rules, no
+    # report; the page is the map as it was, and the credits are the map's own
+    page = _live(open_page, f"{site.map}?v={UNNAMED}&weather=off", weather=_report(), **MOVING)
+    page.wait_for_timeout(500)
+    assert _asked(page) == sorted(_map_files(UNNAMED))
+    assert page.evaluate(weather) == [0, 1]
+    assert page.locator("#credits").text_content() == site.unnamed["credits"]
     assert page.seen.errors == [] and page.seen.bad == [] and _outside(page, site) == []
 
 
@@ -1665,16 +1818,27 @@ def test_the_badge_takes_sunrise_and_sunset_at_the_maps_own_place(open_page, sit
 
 
 # --- the live layers in the page: SEPTA's vehicles --------------------------------------------------
-# D1, D2, D4, D5, D8, D9. The cut CUT of the test site has made-up vehicle files (write_layers): flat
-# coloured boxes for sprites, three routes through the start view, and one masked building.
+# D1, D2, D4, D5, D8, D9. Two cuts of the test site have made-up vehicle files (write_layers): the default
+# version and the tests' second cut, CUT. Flat coloured boxes for sprites, three routes through the start
+# view, and in each cut's own mask one masked building. What the layer does is tried on the second cut;
+# that the default version shows its vehicles, with its own masks, is tried beside it
+# (test_a_cut_with_its_files_shows_the_vehicles_and_asks_only_for_those_files).
 
 HOSTILE = '<img src=x onerror="document.title=\'RAN\'">'
 RED, BLUE, GREEN = ([*SPRITE[kind], 255] for kind in ("trolley", "bus", "rail"))
+# The cuts of the test site that have vehicle files: the default version first, then the second cut
+WITH_VEHICLES = list(dict.fromkeys([DEFAULT_VERSION, CUT]))
 
 
-def _cut(site, query="", at=START, z=1):
-    """The address of the cut that has vehicle files, looking at map pixel `at`."""
-    return f"{site.map}?v={CUT}{query}#x={at[0]}&y={at[1]}&z={z:.3f}"
+def _which(version):
+    return "the default version" if version == DEFAULT_VERSION else "another named cut"
+
+
+def _cut(site, query="", at=START, z=1, version=CUT):
+    """The address of a cut that has vehicle files (the tests' second cut, or `version`), looking at map
+    pixel `at`. The default version is asked for as a visitor asks for it: by no name at all."""
+    asked = ([] if version == DEFAULT_VERSION else [f"v={version}"]) + [part for part in query.split("&") if part]
+    return f"{site.map}{'?' + '&'.join(asked) if asked else ''}#x={at[0]}&y={at[1]}&z={z:.3f}"
 
 
 def _on_screen(x, y, at=START, z=1, size=(1280, 800)):
@@ -1692,9 +1856,13 @@ def _town():
             vehicle("rr", "Elsewhere", 9, (3600, 3000), dest="Elsewhere", cars=2)]         # a train of a line that is not here
 
 
-def test_a_cut_with_its_files_shows_the_vehicles_and_asks_only_for_those_files(open_page, site):
+@pytest.mark.parametrize("version", WITH_VEHICLES, ids=_which)
+def test_a_cut_with_its_files_shows_the_vehicles_and_asks_only_for_those_files(open_page, site, version):
+    # The default version, at the address a visitor is given (no ?v=), and the second cut that viewer.js
+    # names: each shows the vehicles, behind the buildings of its own mask
     data = feed(*_town())
-    page = _live(open_page, _cut(site), vehicles=data)
+    page = _live(open_page, _cut(site, version=version), vehicles=data)
+    assert ("?v=" in page.url) == (version != DEFAULT_VERSION) and page.title() == f"Pixel Media: {site.maps[version]['label']}"
     page.wait_for_function(f"({VEHICLES})().length === 5")
     got = {(v["id"], v["kind"]): (round(v["x"]), round(v["y"])) for v in page.evaluate(VEHICLES)}
     # each on its route's line at the reported point; the unknown route's bus where it was reported;
@@ -1715,16 +1883,19 @@ def test_a_cut_with_its_files_shows_the_vehicles_and_asks_only_for_those_files(o
     # The status line counts what is on the map (four: the hidden trolley is on it, the two others are not)
     assert page.locator("#transit-status").text_content() == f"Four SEPTA vehicles on the map; updated at {clock_text(data['fetched'])}"
     assert page.locator("#transit-status").get_attribute("aria-live") == "polite"
-    assert page.locator("#credits").text_content() == f"{site.cut['credits']} {TRANSIT_CREDIT} {WEATHER_CREDIT}"
+    assert page.locator("#credits").text_content() == f"{site.maps[version]['credits']} {TRANSIT_CREDIT} {WEATHER_CREDIT}"
     assert "SEPTA" in TRANSIT_CREDIT
     # Everything it asked for: the map's files, the two layers' code, the cut's vehicle files, and of the
     # routes the train's (read at the start) and those the feed names and the files know. Not the unknown
     # route's, not a tree mask, nothing of the parent's elevated line
     routes = f"/output/{DEFAULT_AREA}/transit/{GTFS}/routes"
-    assert _asked(page) == sorted({*_map_files(CUT), *WEATHER_FILES, *TRANSIT_FILES, f"{routes}/MED.json", f"{routes}/D1.json",
+    assert _asked(page) == sorted({*_map_files(version), *WEATHER_FILES, *_vehicle_files(version), f"{routes}/D1.json",
                                    f"{routes}/110.json"})
-    masks = [p for p in _asked(page, tiles=True) if "/occlusion_files/" in p]
-    assert masks and all(re.fullmatch(rf"/output/{DEFAULT_AREA}/overlays/{CUT}/occlusion_files/13/\d+_\d+\.png", p) for p in masks), masks
+    # ... and the mask is this cut's own, index and tiles: nothing of another cut's was asked for
+    masks = [p for p in _asked(page, tiles=True) if "/overlays/" in p]
+    assert f"/output/{DEFAULT_AREA}/overlays/{version}/occlusion.json" in masks and len(masks) > 1
+    assert all(re.fullmatch(rf"/output/{DEFAULT_AREA}/overlays/{re.escape(version)}/(occlusion\.json|occlusion_files/13/\d+_\d+\.png)", p)
+               for p in masks), masks
     assert _outside(page, site) == [] and page.seen.bad == [] and page.seen.failed == [] and page.seen.errors == []
     assert [c for c in page.seen.console if c[0] == "error"] == []
     assert page.evaluate("[document.cookie, Object.keys(localStorage).length]") == ["", 0] and page.frames == [page.main_frame]
@@ -1747,7 +1918,7 @@ def test_a_click_on_a_vehicle_says_what_it_is_and_a_feeds_words_stay_text(open_p
     page.wait_for_function("document.querySelector('.transit-tip').textContent.includes('999')")
     assert tip.text_content() == f"Route 999 bus to {HOSTILE}"
     assert page.evaluate("[document.querySelectorAll('.transit-tip *').length, document.images.length]") == [0, 0]
-    assert page.title() == "Pixel Media: A cut with vehicle files"
+    assert page.title() == f"Pixel Media: {site.cut['label']}"
     # a vehicle behind a building cannot be clicked, and a click on bare street takes the words away
     page.mouse.click(*_on_screen(3900, 2823))
     page.wait_for_selector(".transit-tip", state="hidden")
@@ -1843,8 +2014,9 @@ def test_vehicles_are_drawn_from_the_whole_map_view_of_a_desktop_window(open_pag
             page.wait_for_function(f"({PIXEL})({json.dumps(at)})[3] > 0")
             r, g, b, _ = page.evaluate(PIXEL, at)
             assert r > 150 and g < 110 and b < 110, (z, r, g, b)
-    # the opening view (no link) is 0.5: the trolley on the main street is there, in the middle of the window
-    page = _live(open_page, f"{site.map}?v={CUT}", vehicles=data)
+    # the opening view (the page's bare address: no link, and no version, so the default one) is 0.5: the
+    # trolley on the main street is there, in the middle of the window
+    page = _live(open_page, site.map, vehicles=data)
     page.wait_for_function(f"({VEHICLES})().length === 1")
     view = page.evaluate(vs.VIEW)
     assert view["z"] == pytest.approx(0.5) and abs(view["x"] - START[0]) < 2 and abs(view["y"] - START[1]) < 2
@@ -1884,24 +2056,45 @@ def test_live_off_and_the_offline_copy_ask_for_nothing_of_the_layers(open_page, 
 
 def test_a_cut_without_vehicle_files_and_another_areas_map_ask_for_none(open_page, site):
     # D4: the page cannot ask whether a cut has the files (a request for a missing file is a failed
-    # request), so it shows vehicles only for the cuts viewer.js names. The site's default cut is not one:
-    # with a feed lying ready it asks for nothing of the vehicles, and says nothing
+    # request), so it shows vehicles only for the cuts viewer.js names. The site's cut UNNAMED is not one.
+    # It is the default version's map under another name; a feed lies ready, and the vehicle files of two
+    # other cuts are one folder away. Its page shows the map as it was before there was a vehicle layer:
+    # it asks for nothing of the vehicles, nothing failed, and nothing is said
     data = feed(*_town())
-    page = _live(open_page, site.map, vehicles=data)
+    mask = lambda version: f"/output/{DEFAULT_AREA}/overlays/{version}/occlusion.json"    # noqa: E731
+    page = _live(open_page, f"{site.map}?v={UNNAMED}", vehicles=data)
+    page.wait_for_function("document.querySelector('.weather-layer') !== null")
     page.wait_for_timeout(400)
-    assert _asked(page) == sorted([*_map_files(), *WEATHER_FILES])
-    assert page.locator("#transit-status").count() == 0 and page.locator("#status").text_content() == ""
-    assert page.seen.bad == [] and [c for c in page.seen.console if c[0] == "error"] == []
-    # The cut is known by the name its own map.json gives (D8), not by the address: a map.json that names
-    # the cut gets the cut's masks, and one that names no such cut gets none, whatever every object answers to
+    assert page.title() == f"Pixel Media: {site.unnamed['label']}" and page.locator("#kind").inner_text().lower() == "test pattern"
+    assert _asked(page) == sorted([*_map_files(UNNAMED), *WEATHER_FILES])
+    assert not [p for p in _asked(page, tiles=True) if "/overlays/" in p or "/transit" in p or p.endswith("vehicles.json")]
+    assert page.locator("#transit-status").count() == 0 and page.locator(".transit-layer").count() == 0
+    assert page.locator("#status").text_content() == "" and page.locator(".bar .status:not(:empty)").count() == 0
+    assert page.locator("#credits").text_content() == f"{site.unnamed['credits']} {WEATHER_CREDIT}"
+    assert page.seen.bad == [] and page.seen.failed == [] and page.seen.errors == []
+    assert [c for c in page.seen.console if c[0] == "error"] == []
+    # The cut is known by the name its own map.json gives (D8), not by the address. Under the default
+    # address, a map.json that names the second cut gets that cut's masks, and not the default version's;
+    # under the address of the cut that is not named, a map.json that names the default version gets the
+    # default version's
     page = _live(open_page, site.map, vehicles=data, map_json={**site.meta, "version": CUT})
     page.wait_for_function(f"({VEHICLES})().length === 5")
-    assert f"/output/{DEFAULT_AREA}/overlays/{CUT}/occlusion.json" in _asked(page) and page.seen.bad == []
-    for version in ("constructor", "__proto__", "toString", "hasOwnProperty", f"{CUT} ", CUT.upper(), 7, None, [CUT]):
+    assert [p for p in _asked(page) if "/overlays/" in p] == [mask(CUT)] and page.seen.bad == []
+    page = _live(open_page, f"{site.map}?v={UNNAMED}", vehicles=data, map_json={**site.unnamed, "version": DEFAULT_VERSION})
+    page.wait_for_function(f"({VEHICLES})().length === 5")
+    assert [p for p in _asked(page) if "/overlays/" in p] == [mask(DEFAULT_VERSION)] and page.seen.bad == []
+    # ... and a map.json that names no cut gets none, under the default address too, whatever every object
+    # answers to and however near the name is to one that is named
+    nameless = ["constructor", "__proto__", "toString", "hasOwnProperty", UNNAMED, 7, None,
+                *(v for cut in WITH_VEHICLES for v in (f"{cut} ", cut.upper(), [cut]))]
+    nameless = [v for v in nameless if not (isinstance(v, str) and v in TRANSIT_CUTS)]    # (a name that has no small letters)
+    assert len(nameless) >= 7 + 2 * len(WITH_VEHICLES)
+    for version in nameless:
         page = _live(open_page, site.map, vehicles=data, map_json={**site.meta, "version": version}, wait="open")
         page.wait_for_function("document.querySelector('.weather-layer') !== null")
         page.wait_for_timeout(300)
         assert _asked(page) == sorted([*_map_files(), *WEATHER_FILES]), version
+        assert page.locator("#transit-status").count() == 0, version
         assert page.seen.errors == [] and page.seen.bad == []
     # Both layers are this town's. The same cut under another area's name shows neither: no vehicles (its
     # folder has none) and no weather of an airport that is not that area's
@@ -1950,17 +2143,25 @@ def test_a_train_coming_in_shows_only_the_cars_on_drawn_ground(open_page, site):
         assert page.seen.errors == [] and page.seen.bad == []
 
 
-# The cut this machine has built vehicle files for, if it has: the real tiles, routes, sprites and masks
+# The cuts this machine has built vehicle files for, if it has: the real tiles, routes, sprites and masks
 _MEDIA = REPO_ROOT / "output" / DEFAULT_AREA
-_BUILT_CUT = all((_MEDIA / p).exists() for p in (f"tiles/{CUT}/map.json", f"overlays/{CUT}/occlusion.json",
-                                                 f"transit/{GTFS}/routes/D1.json", "transit/sprites.json", "transit/sprites.png"))
 
 
-@pytest.mark.skipif(not _BUILT_CUT, reason=f"the vehicle files of {CUT} have not been built on this machine (scripts 35 to 37)")
-def test_the_built_cut_shows_a_trolley_on_its_built_route(browser, tmp_path):
+def _built(cut):
+    """Has this machine built the cut `cut` and its vehicle files (scripts 16 and 35 to 37)? A fresh clone
+    has no output/ at all, and has built none."""
+    return all((_MEDIA / p).exists() for p in (f"tiles/{cut}/map.json", f"overlays/{cut}/occlusion.json",
+                                               f"transit/{GTFS}/routes/D1.json", "transit/sprites.json", "transit/sprites.png"))
+
+
+@pytest.mark.parametrize("cut", [pytest.param(c, id=_which(c), marks=pytest.mark.skipif(
+    not _built(c), reason=f"the vehicle files of {c} have not been built on this machine (scripts 35 to 37)")) for c in WITH_VEHICLES])
+def test_the_built_cut_shows_a_trolley_on_its_built_route(browser, tmp_path, cut):
     # The files scripts 35, 36 and 37 made, in the real page: a trolley reported at a point of the built D1
     # line is drawn there, as the built sprite, and the page asks its own server only, with nothing failed.
-    # The feed's file is made up here, in the test's own folder: output/live of the project is not touched
+    # The feed's file is made up here, in the test's own folder: output/live of the project is not touched.
+    # Tried on the default version, the map a site is given, at the address a visitor is given (no ?v=),
+    # and on the tests' second cut by its name
     shapes = json.loads((_MEDIA / "transit" / GTFS / "routes" / "D1.json").read_text())["shapes"]
     pts = max(shapes, key=lambda sh: len(sh["pts"]))["pts"]
     mid = len(pts) // 4 * 2
@@ -1980,8 +2181,13 @@ def test_the_built_cut_shows_a_trolley_on_its_built_route(browser, tmp_path):
         page = ctx.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-        page.goto(f"{base}/viewer/index.html?v={CUT}#x={round(at[0])}&y={round(at[1])}&z=1.000")
+        named = "" if cut == DEFAULT_VERSION else f"?v={cut}"
+        page.goto(f"{base}/viewer/index.html{named}#x={round(at[0])}&y={round(at[1])}&z=1.000")
         vs.wait_for_map(page)
+        # the map shown is this cut's own, found at the first asking (no other version was tried in its place)
+        assert page.title() == f"Pixel Media: {json.loads((_MEDIA / 'tiles' / cut / 'map.json').read_text())['label']}"
+        assert [urllib.parse.urlparse(u).path for u in requests if u.split("?")[0].endswith("/map.json")] \
+            == [f"/output/{DEFAULT_AREA}/tiles/{cut}/map.json"]
         page.wait_for_function(f"({VEHICLES})().length === 1")
         v, = page.evaluate(VEHICLES)
         assert (v["id"], v["kind"]) == ("101", "trolley") and abs(v["x"] - at[0]) < 1.5 and abs(v["y"] - at[1]) < 1.5, (v, at)
@@ -1995,7 +2201,7 @@ def test_the_built_cut_shows_a_trolley_on_its_built_route(browser, tmp_path):
         paths = {urllib.parse.urlparse(u).path for u in requests}
         layer = sorted(p for p in paths if "/transit/" in p or "/overlays/" in p and "occlusion_files" not in p)
         assert layer == sorted([f"/output/{DEFAULT_AREA}/transit/{GTFS}/routes.json", f"/output/{DEFAULT_AREA}/transit/sprites.json",
-                                f"/output/{DEFAULT_AREA}/transit/sprites.png", f"/output/{DEFAULT_AREA}/overlays/{CUT}/occlusion.json",
+                                f"/output/{DEFAULT_AREA}/transit/sprites.png", f"/output/{DEFAULT_AREA}/overlays/{cut}/occlusion.json",
                                 f"/output/{DEFAULT_AREA}/transit/{GTFS}/routes/D1.json",
                                 *(f"/output/{DEFAULT_AREA}/transit/{GTFS}/routes/{rid}.json"
                                   for rid in json.loads((_MEDIA / "transit" / GTFS / "routes.json").read_text())["rail_lines"].values())])
@@ -2115,18 +2321,24 @@ def test_built_map_opens_and_a_search_lands_on_its_pixel(browser, tmp_path):
     path = BUILT[-1]
     meta = json.loads(path.read_text())
     vs.link_viewer(tmp_path)
-    (tmp_path / "output").mkdir()
+    (tmp_path / "output" / "live").mkdir(parents=True)
     (tmp_path / "output" / DEFAULT_AREA).symlink_to(REPO_ROOT / "output" / DEFAULT_AREA, target_is_directory=True)
+    # The two live files, made up in the test's own folder as a site answers them (a quiet report, a feed with
+    # nobody in it): the page's layers start as they do for a visitor. output/live of the project is not touched
+    (tmp_path / "output" / "live" / "weather.json").write_text(json.dumps(QUIET))
+    write_quiet_feed(tmp_path)
     with vs.serve(tmp_path) as base:
         host = urllib.parse.urlparse(base).netloc
         ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
-        requests, errors = [], []
+        requests, bad, said, errors = [], [], [], []
         ctx.on("request", lambda r: requests.append(r.url))
+        ctx.on("response", lambda r: bad.append((r.status, r.url)) if r.status >= 400 else None)
         vs.answer_census(ctx)
         page = ctx.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: said.append(m.text) if m.type == "error" else None)
         page.goto(f"{base}/viewer/index.html?v={meta['version']}")
-        vs.wait_for_map(page)
+        _wait(page)       # the map is open, and the vehicle layer, where this cut's page shows one, has had its first answer
         assert page.title() == f"Pixel Media: {meta['label']}"
         assert all(urllib.parse.urlparse(u).netloc == host for u in requests)
         assert sum(urllib.parse.urlparse(u).path.endswith(".webp") for u in requests) > 10
@@ -2139,6 +2351,12 @@ def test_built_map_opens_and_a_search_lands_on_its_pixel(browser, tmp_path):
         pin = page.evaluate(vs.PIN)
         assert abs(pin["x"] - tx) < 0.5 and abs(pin["y"] - ty) < 0.5 and abs(pin["under"][0] - tx) < 0.75
         assert errors == []
+        # The page was whole while it did that: nothing it asked for failed, and it wrote no error into the
+        # console. (A cut viewer.js names whose vehicle files this machine has not built cannot be whole: its
+        # page says that live transit is unavailable, and test_live_layers_load_only_behind_their_gates and
+        # test_the_built_cut_shows_a_trolley_on_its_built_route say what is missing)
+        if meta["version"] not in TRANSIT_CUTS or _built(meta["version"]):
+            assert bad == [] and said == [], "the built map's page was in a failed state while the search was tried"
         ctx.close()
 
 
