@@ -16,6 +16,7 @@ for (the fixed list, the tags from --site-url, the host's files, the images,
 and the pages in a browser).
 """
 
+import hashlib
 import importlib.util
 import io
 import json
@@ -36,6 +37,7 @@ from PIL.PngImagePlugin import PngInfo
 
 import test_viewer as tv
 import viewer_site as vs
+from pixelmedia import transit as tr
 from pixelmedia.projection import REPO_ROOT
 
 VIEWER = REPO_ROOT / "viewer"
@@ -80,6 +82,19 @@ def rewrite(path, change):
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
+def stamp_layers(root):
+    """The stamps scripts 35 and 36 write into routes.json and occlusion.json (round VR2), put into the
+    made-up descriptions of the viewer tests' write_layers, which carry none: of the route files and of
+    the mask tiles as they lie beside each, by the build's own function. Without them a site is not
+    assembled. Returns {"route files": the stamp, "mask tiles": the stamp}."""
+    transit, overlay = root / "output" / AREA / "transit" / tv.GTFS, root / "output" / AREA / "overlays" / VERSION
+    found = {"route files": tr.stamp({f"routes/{f.name}": f for f in (transit / "routes").glob("*.json")}),
+             "mask tiles": tr.stamp({f.relative_to(overlay).as_posix(): f for f in (overlay / "occlusion_files").rglob("*.png")})}
+    rewrite(transit / "routes.json", lambda d: d.update(stamp=found["route files"]))
+    rewrite(overlay / "occlusion.json", lambda d: d.update(stamp=found["mask tiles"]))
+    return found
+
+
 def make_project(folder):
     """What a project holds when a site is put together, in `folder`: root/output/ with the finished cut
     (frozen), its masks, the routes and sprites, and, as on a machine where the feed has run, a live file
@@ -96,6 +111,7 @@ def make_project(folder):
     tv.write_layers(root, VERSION)
     assert (root / "output" / AREA / "overlays" / VERSION / "occlusion.json").is_file(), \
         "tests/test_viewer.py write_layers(root, cuts) wrote no building mask for the cut it was given"
+    stamp_layers(root)
     freeze_now(root)
     shutil.copytree(VIEWER, folder / "viewer")
     js = folder / "viewer" / "viewer.js"
@@ -524,6 +540,14 @@ def _note_in_png(path, note):
     path.write_bytes(_insert_png_chunk(path.read_bytes(), b"tEXt", b"Source\0" + note.encode()))
 
 
+def _one_pixel(path):
+    """A mask tile with its first pixel turned: other bytes under the same name, and still pixels only."""
+    with Image.open(path) as im:
+        im.load()
+    im.putpixel((0, 0), 0 if im.getpixel((0, 0)) else 1)
+    im.save(path)
+
+
 AT = "@"                     # made-up addresses are put together here, so that this file holds none
 IN_SOURCES = {
     "an e-mail address in a script": (lambda p: (p.viewer / "inertia.js").write_text((p.viewer / "inertia.js").read_text() + "// questions to somebody" + AT + "example.org\n"),
@@ -558,6 +582,23 @@ IN_SOURCES = {
                                                            r"/viewer/about-hero\.webp: viewer/about\.html <img src> asks for it, and it is neither a file of the folder nor a live address"),
     "a script that imports a module the site does not have": (lambda p: (p.viewer / "about.js").write_text('import { x } from "./helpers.js";\n' + (p.viewer / "about.js").read_text()),
                                                                r"/viewer/helpers\.js: viewer/about\.js import asks for it"),
+    # Round VR2, the stamps: a description's stamp is the hash of the files beside it, or the site is not kept
+    "a route file changed after the build": (lambda p: _add_to_json(p.transit / tv.GTFS / "routes" / "MED.json", moved="4 px north"),
+                                             rf"output/{AREA}/transit/v\d+/routes\.json: carries the stamp [0-9a-f]{{16}}, and the 3 route files beside it hash to "
+                                             r"[0-9a-f]{16}: a file was changed or put there after the build\..* for up to an hour, or draws with files of two builds"),
+    "a mask tile changed after the build": (lambda p: _one_pixel(p.overlay / "occlusion_files" / "12" / "3_2.png"),
+                                            rf"output/{AREA}/overlays/{VERSION}/occlusion\.json: carries the stamp [0-9a-f]{{16}}, and the 212 mask tiles beside it hash to "
+                                            r"[0-9a-f]{16}: .* for up to a day"),
+    "route files built before the build wrote a stamp": (lambda p: rewrite(p.transit / tv.GTFS / "routes.json", lambda d: d.pop("stamp")),
+                                                         r"routes\.json: carries no stamp of its route files: .* for up to an hour\. Build them again \(scripts/35_build_transit\.py\)"),
+    "masks built before the build wrote a stamp": (lambda p: rewrite(p.overlay / "occlusion.json", lambda d: d.pop("stamp")),
+                                                   r"occlusion\.json: carries no stamp of its mask tiles: .* for up to a day\. Build them again \(scripts/36_build_occlusion\.py\)"),
+    "a stamp that is no word the build writes": (lambda p: _add_to_json(p.overlay / "occlusion.json", stamp="1&x=<b>"),
+                                                 r"occlusion\.json: its stamp is not what the build writes \(16 hex digits\), and the page puts it into the address of every one of its mask tiles"),
+    "a stamp that is a number": (lambda p: _add_to_json(p.transit / tv.GTFS / "routes.json", stamp=1234567890123456),
+                                 r"routes\.json: its stamp is not what the build writes \(16 hex digits\)"),
+    "the right stamp with a line feed after it": (lambda p: rewrite(p.transit / tv.GTFS / "routes.json", lambda d: d.update(stamp=d["stamp"] + "\n")),
+                                                  r"routes\.json: its stamp is not what the build writes \(16 hex digits\)"),
 }
 
 
@@ -734,7 +775,7 @@ IN_FOLDER = {
     "mask tiles kept for a year": (lambda s: (s / "_headers").write_text((s / "_headers").read_text().replace("occlusion_files/*\n  Cache-Control: public, max-age=86400", "occlusion_files/*\n  Cache-Control: public, max-age=31536000, immutable")),
                                    [r"_headers: /output/media/overlays/v1/occlusion_files/12/0_0\.png would be sent with Cache-Control public, max-age=31536000, immutable: only tiles are kept for a year"]),
     "mask tiles asked about every time": (lambda s: (s / "_headers").write_text((s / "_headers").read_text().replace("occlusion_files/*\n  Cache-Control: public, max-age=86400", "occlusion_files/*\n  Cache-Control: no-cache")),
-                                          [r"_headers: /output/media/overlays/v1/occlusion_files/12/0_0\.png would be sent with Cache-Control no-cache: a mask tile, whose address carries no stamp, is sent with public, max-age=86400"]),
+                                          [r"_headers: /output/media/overlays/v1/occlusion_files/12/0_0\.png would be sent with Cache-Control no-cache: a mask tile is sent with public, max-age=86400"]),
     "a header rule for a path the site does not have": (lambda s: (s / "_headers").write_text((s / "_headers").read_text() + "\n/output/media/tiles/v2/*\n  Cache-Control: public, max-age=300\n"),
                                                         [r"_headers: the rule for /output/media/tiles/v2/\* applies to no file of the folder"]),
     "a file that is neither text nor a picture": (lambda s: (s / "viewer" / "notes.pdf").write_bytes(b"%PDF-1.4 notes"),
@@ -749,6 +790,15 @@ IN_FOLDER = {
          r"^LICENSE\.txt: names vendor/LICENSE-openseadragon\.txt, which is no file of the folder seen from where that text lies"]),
     "a robots.txt that asks every robot to stay out": (lambda s: (s / "robots.txt").write_text("User-agent: *\nDisallow: /\n"),
                                                        [r"^robots\.txt: not the bytes it should have \(what this script writes differs\)"]),
+    # Round VR2, the stamps, in a folder made earlier: files of two uploads under one stamp
+    "a route file of another upload": (lambda s: _add_json(s / "output" / AREA / "transit" / tv.GTFS / "routes" / "D1.json", moved="4 px north"),
+                                       [r"routes/D1\.json: not the bytes it should have", r"routes\.json: carries the stamp [0-9a-f]{16}, and the 3 route files beside it hash to [0-9a-f]{16}"]),
+    "a mask tile of another upload": (lambda s: _one_pixel(s / "output" / AREA / "overlays" / VERSION / "occlusion_files" / "13" / "7_5.png"),
+                                      [r"occlusion_files/13/7_5\.png: not the bytes it should have", r"occlusion\.json: carries the stamp [0-9a-f]{16}, and the 212 mask tiles beside it hash to [0-9a-f]{16}"]),
+    "the stamp of another upload": (lambda s: _add_json(s / "output" / AREA / "overlays" / VERSION / "occlusion.json", stamp="0123456789abcdef"),
+                                    [r"occlusion\.json: not the bytes it should have", r"occlusion\.json: carries the stamp 0123456789abcdef, and the 212 mask tiles beside it hash to [0-9a-f]{16}"]),
+    "a description without its stamp": (lambda s: rewrite(s / "output" / AREA / "transit" / tv.GTFS / "routes.json", lambda d: d.pop("stamp")),
+                                        [r"routes\.json: not the bytes it should have", r"routes\.json: carries no stamp of its route files"]),
 }
 
 
@@ -778,6 +828,54 @@ def test_the_check_alone_passes_the_folder_the_script_made(assembled, site_copy)
     with pytest.raises(SystemExit, match="NOT OK"):
         run(assembled.project, site_copy, check=True, extra=["--index"])
     assert report_of(site_copy)["findings"] == ["_headers: not the bytes it should have (what this script writes differs)"]
+
+
+# --- the stamps (round VR2) ---------------------------------------------------------------------------------
+
+def _stamp_by_hand(folder, names):
+    """The stamp of the files `names` under `folder` as pixelmedia.transit.stamp says it is made, worked out
+    here without that function: the first 16 hex digits of the SHA-256 of one line a file, in the order of
+    the names, each "<SHA-256 of the file's bytes>  <name>" and a line feed."""
+    lines = "".join(f"{hashlib.sha256((folder / name).read_bytes()).hexdigest()}  {name}\n" for name in sorted(names))
+    return hashlib.sha256(lines.encode()).hexdigest()[:16]
+
+
+def test_the_stamps_are_of_the_folders_own_files_and_are_said(assembled, project, tmp_path, capsys):
+    # The page puts the stamp of routes.json into the address of every route file and the stamp of
+    # occlusion.json into the address of every mask tile (viewer/transit.js), so that a browser which holds
+    # an earlier upload's files asks for these. The check holds each stamp to the files of the folder
+    # itself, by the build's own function; here the same is worked out by hand
+    out, report = assembled.out, assembled.report
+    transit, overlay = out / "output" / AREA / "transit" / tv.GTFS, out / "output" / AREA / "overlays" / VERSION
+    routes = _stamp_by_hand(transit, [f"routes/{r}.json" for r in tv.ROUTES])
+    masks = _stamp_by_hand(overlay, [f.relative_to(overlay).as_posix() for f in (overlay / "occlusion_files").rglob("*.png")])
+    assert re.fullmatch("[0-9a-f]{16}", routes) and re.fullmatch("[0-9a-f]{16}", masks) and routes != masks
+    assert json.loads((transit / "routes.json").read_text())["stamp"] == routes
+    assert json.loads((overlay / "occlusion.json").read_text())["stamp"] == masks
+    assert report["stamps"] == {"route files": routes, "mask tiles": masks}
+    assert report["looked_at"]["stamps"] == {
+        "route files": {"description": f"output/{AREA}/transit/{tv.GTFS}/routes.json", "stamp": routes, "files": 3, "the files hash to": routes},
+        "mask tiles": {"description": f"output/{AREA}/overlays/{VERSION}/occlusion.json", "stamp": masks, "files": 212, "the files hash to": masks}}
+    # Said when a folder is assembled and when one is only checked
+    line = f"stamps: 3 route files {routes}, 212 mask tiles {masks} (each file is asked for as <file>?v=<stamp>)\n"
+    run(project, tmp_path / "site")
+    assert line in capsys.readouterr().out
+    run(project, tmp_path / "site", check=True)
+    assert line in capsys.readouterr().out
+    # The made-up project's own descriptions carry what the build's function gives for the files beside them
+    assert stamp_layers.__doc__ and tr.stamp({f"routes/{r}.json": project.transit / tv.GTFS / "routes" / f"{r}.json" for r in tv.ROUTES}) == routes
+
+
+def test_a_folder_whose_stamp_is_not_its_files_own_says_none_where_the_stamp_is_no_stamp(planted, tmp_path, capsys):
+    # A stamp that is not what the build writes is not repeated, in the report or in what is printed: it
+    # is whatever somebody wrote into the file
+    _add_to_json(planted.overlay / "occlusion.json", stamp="1&x=<b>")
+    out = tmp_path / "site"
+    with pytest.raises(SystemExit, match="NOT OK: the folder was not kept"):
+        run(planted, out)
+    report, said = report_of(out), capsys.readouterr().out
+    assert report["stamps"]["mask tiles"] is None and re.fullmatch("[0-9a-f]{16}", report["stamps"]["route files"])
+    assert "212 mask tiles NONE" in said and "<b>" not in said and "<b>" not in json.dumps(report)
 
 
 # --- hidden data in pictures, format by format --------------------------------------------------------------
@@ -930,12 +1028,14 @@ def test_the_hosts_files(assembled, project, tmp_path):
     rules = dict(build.header_rules((out / "_headers").read_text()))
     year, day = ["Cache-Control: public, max-age=31536000, immutable"], ["Cache-Control: public, max-age=86400"]
     assert rules[f"/output/{AREA}/tiles/{VERSION}/map_files/*"] == year
-    # Mask tiles: a day, not a year. Their addresses carry no build stamp (the page asks for them by level,
-    # column and row alone), the masks are not part of the freeze, and the mask builder replaces an overlay
-    # that is there: kept for a year, masks built again under the version's name would not reach a returning
-    # visitor. The day the page stamps these addresses, the first line here fails, and a year is right
+    # Mask tiles: a day, not a year. The masks are not part of the freeze, and the mask builder replaces an
+    # overlay that is there. Since round VR2 the page asks for each tile with the stamp occlusion.json carries
+    # of the tiles' bytes (the first line here; until then it asked by level, column and row alone, and this
+    # comment said a year would be right from that day). It is a day still: the host answers any ?v= with the
+    # file it has, so a page left open over an upload can be given a new tile under the old stamp, and a day
+    # is the most that can cost (scripts/45_build_site.py, CACHE LIFETIMES)
     asks = re.findall(r"`\$\{overlayBase\}occlusion_files/[^`]*`", (VIEWER / "transit.js").read_text())
-    assert asks == ["`${overlayBase}occlusion_files/${level}/${x}_${y}.png`"], "the mask tiles' address as the page asks for it"
+    assert asks == ["`${overlayBase}occlusion_files/${level}/${x}_${y}.png${stamped(occlusion)}`"], "the mask tiles' address as the page asks for it"
     assert rules[f"/output/{AREA}/overlays/{VERSION}/occlusion_files/*"] == day and build.MASKS == "public, max-age=86400"
     assert rules[f"/output/{AREA}/tiles/{VERSION}/map.json"] == ["Cache-Control: public, max-age=300"]
     assert rules[f"/output/{AREA}/tiles/{VERSION}/map.dzi"] == ["Cache-Control: public, max-age=300", "Content-Type: application/xml"]
@@ -1323,8 +1423,14 @@ def test_the_assembled_site_in_a_browser_asks_only_for_what_the_check_counted(as
     # Every tile address carried the build's stamp, which is what lets tiles be kept for a year
     stamps = {urllib.parse.urlparse(u).query for u in asked if "/map_files/" in u or u.endswith("map.dzi") or "map.dzi?" in u}
     assert stamps == {"b=b1d2c3a4e5f6"}
-    # ... and no mask tile address did, which is why mask tiles are not (test_the_hosts_files)
-    assert {urllib.parse.urlparse(u).query for u in asked if "/occlusion_files/" in u} == {""}
+    # ... and every mask tile's address and every route file's carried the stamp its description has of
+    # it (round VR2: a browser that holds an earlier upload's files asks for these; tests/test_stamps.py),
+    # while the two descriptions, which the page asks the server about every time, and the sprites did not
+    carried = assembled.report["stamps"]
+    assert {urllib.parse.urlparse(u).query for u in asked if "/occlusion_files/" in u} == {f"v={carried['mask tiles']}"}
+    assert {urllib.parse.urlparse(u).query for u in asked if "/routes/" in u} == {f"v={carried['route files']}"}
+    assert {urllib.parse.urlparse(u).query for u in asked
+            if urllib.parse.urlparse(u).path.endswith(("/routes.json", "/occlusion.json", "/sprites.json", "/sprites.png"))} == {""}
     for path in paths:
         assert path in counted, path
         assert path in LIVE or path in files or path.rstrip("/") + "/index.html" in files, path

@@ -100,18 +100,38 @@ CACHE LIFETIMES (_headers), and why:
     tiles                    one year, immutable. A published version is never cut again (it is frozen),
                              and every tile address carries ?b=<build id> (viewer.js; a map.json without a
                              build id is refused).
-    mask tiles               one day. Their addresses carry no such stamp (transit.js), the masks are not
-                             part of the freeze, and scripts/36_build_occlusion.py replaces an overlay that
-                             is there: kept for a year, masks built again under the version's name would
-                             not reach a returning visitor, and nothing on the server could call them back
-                             from a browser. A year is right for them from the day their addresses carry
-                             the build's stamp (MASKS; tests/test_site.py holds the two together).
+    mask tiles               one day. The masks are not part of the freeze, and
+                             scripts/36_build_occlusion.py replaces an overlay that is there. The page
+                             asks for each tile as <tile>?v=<stamp>, the stamp occlusion.json carries of
+                             the tiles' own bytes (transit.js; THE STAMPS below), so masks built again
+                             reach a returning visitor with the next occlusion.json. Still a day and not
+                             a year: the host answers any ?v= with the file it has, so a page left open
+                             over an upload can be given a new tile under the old stamp, and a day is
+                             the most that can cost (MASKS; tests/test_site.py holds the two together).
     map.json, map.dzi        5 minutes. Small, and the page asks the server about map.json on every load.
-    occlusion.json           5 minutes: no stamp in its address.
-    transit/                 1 hour: changes with the timetable, a few times a year.
+    occlusion.json           5 minutes, and the page asks the server about it on every load, as it does
+                             about routes.json (transit.js, cache "no-cache"): they carry the stamps.
+    transit/                 1 hour: changes with the timetable, a few times a year. The route files
+                             are asked for as <file>?v=<stamp>, the stamp routes.json carries of them;
+                             the sprites carry none.
     viewer/                  5 minutes: no file name carries a version, and a long life would let a
                              browser run old and new scripts side by side after a change.
     everything else          the host's own default (asked again every time).
+
+THE STAMPS. A browser keeps a route file for an hour and a mask tile for a day
+under an address that does not change when the file does. So routes.json and
+occlusion.json each carry a stamp of the files they stand for, of the files'
+own bytes (pixelmedia.transit.stamp, written by scripts/35_build_transit.py
+and scripts/36_build_occlusion.py), the page asks the server about those two
+on every load and puts the stamp into the address of every route file and
+mask tile. A returning visitor then draws with the uploaded build's files as
+soon as the browser has the uploaded scripts (5 minutes), not an hour or a
+day later. That holds only while each stamp IS the hash of the files beside
+it: the check finds a description without a stamp, with one that is not what
+the build writes, and with one its files do not hash to (a file changed or
+copied in after the build: a stale stamp would keep the upload before in
+browsers, and files of two builds would be drawn together). The stamps are
+printed and written into the report (THE CHECK, below, is where).
 
 THE CHECK, on the assembled folder, written as <folder>.check.json beside it
 (never inside it): the file list is exactly the expected one and every file
@@ -152,6 +172,7 @@ import tomllib
 import urllib.parse
 from pathlib import Path
 
+from pixelmedia import transit as tr
 from pixelmedia.projection import REPO_ROOT
 
 # --- what goes up -----------------------------------------------------------------------------
@@ -191,8 +212,10 @@ YEAR = "public, max-age=31536000, immutable"
 SHORT = "public, max-age=300"
 HOUR = "public, max-age=3600"
 DAY = "public, max-age=86400"
-# Mask tiles: their addresses carry no build stamp (viewer/transit.js), so they are not kept for a year
+# Mask tiles: a day, not a year, though their addresses carry a stamp (the module docstring says why)
 MASKS = DAY
+# The stamp a description carries of its files, as the build writes it (pixelmedia.transit.stamp)
+STAMP = re.compile(rf"[0-9a-f]{{{tr.STAMP_DIGITS}}}")
 
 # --- what must not be in it ---------------------------------------------------------------------
 
@@ -832,6 +855,48 @@ def file_for(path):
 
 # --- the check ----------------------------------------------------------------------------------------
 
+def stamped(p):
+    """[(what, the description's path in the site, the files it stands for, as the page asks for them
+    beside it, how long a browser keeps one, the script that builds them)]: the two descriptions whose
+    stamp the page puts into its files' addresses (the module docstring: THE STAMPS)."""
+    area, version, gtfs, mask = p["area"], p["version"], p["facts"]["gtfs"], p["mask"]
+    return [("route files", f"output/{area}/transit/{gtfs}/routes.json", [f"routes/{r}.json" for r in p["routes"]],
+             "an hour", "scripts/35_build_transit.py"),
+            ("mask tiles", f"output/{area}/overlays/{version}/occlusion.json",
+             [f"occlusion_files/{t}.png" for t in pyramid_tiles(mask["width"], mask["height"], mask["tile_size"], mask["levels"])],
+             "a day", "scripts/36_build_occlusion.py")]
+
+
+def stamps(folder, p):
+    """(findings, notes) on the stamps of an assembled folder: each description carries a stamp, one as
+    the build writes it, and it is the hash of the files that lie beside it IN THE FOLDER, by their
+    bytes (pixelmedia.transit.stamp, the build's own function)."""
+    findings, notes = [], {}
+    for what, rel, names, kept, built_by in stamped(p):
+        beside = folder / posixpath.dirname(rel)
+        try:
+            carried = json.loads((folder / rel).read_text()).get("stamp")
+        except (OSError, ValueError, AttributeError):
+            carried = None                      # no such file, or none that can be read: found as missing, or by its bytes
+        whole = all((beside / name).is_file() for name in names)
+        found = tr.stamp({name: beside / name for name in names}) if whole else None
+        good = isinstance(carried, str) and STAMP.fullmatch(carried) is not None
+        notes[what] = {"description": rel, "stamp": carried if good else None, "files": len(names), "the files hash to": found}
+        again = f"Build them again ({built_by}) and change no file afterwards"
+        if carried is None:
+            findings.append(f"{rel}: carries no stamp of its {what}: the page would ask for them by their plain names, and "
+                            f"a browser that has an earlier upload's would keep drawing with those for up to {kept}. {again}")
+        elif not good:
+            findings.append(f"{rel}: its stamp is not what the build writes ({tr.STAMP_DIGITS} hex digits), and the page "
+                            f"puts it into the address of every one of its {what}. {again}")
+        elif found != carried:
+            findings.append(f"{rel}: carries the stamp {carried}, and the {len(names)} {what} beside it "
+                            + (f"hash to {found}" if whole else "are not all there")
+                            + f": a file was changed or put there after the build. With a stamp that is not the files' own, a "
+                              f"browser keeps an earlier upload's {what} for up to {kept}, or draws with files of two builds. {again}")
+    return findings, notes
+
+
 def author_words():
     """The words of the project's authors line (pyproject.toml), lowered: its name, its address and
     the part of the address before the @, as tests/test_viewer.py reads them; and each word of the
@@ -912,12 +977,15 @@ def check(folder, p):
     if digest != p["tree_sha256"]:
         findings.append(f"output/{area}/tiles/{version}/: the copy hashes to {digest}, the frozen manifest says {p['tree_sha256']}")
     notes["tiles"] = {"tree_sha256 of the copy": digest, "manifest": p["tree_sha256"], "method": "scripts/26_freeze_map.py tree_digest"}
-    # The masks and the route files are not frozen, and their addresses carry no stamp: their hashes are
-    # written down, so that the reports of two uploads of one version show whether either was built
-    # again in between
+    # The masks and the route files are not frozen: their hashes are written down, so that the reports of
+    # two uploads of one version show whether either was built again in between
     for name in ("overlays/" + version, "transit"):
         part = folder / "output" / area / name
         notes[name] = {"tree_sha256 of the copy": script("26_freeze_map.py").tree_digest(part)[0] if part.is_dir() else None}
+    # ... and the stamps their addresses carry are the hashes of the route files and of the mask tiles
+    # of this folder (the module docstring: THE STAMPS)
+    found, notes["stamps"] = stamps(folder, p)
+    findings += found
 
     # 3. the host's limits
     sizes = {rel: (folder / rel).stat().st_size for rel in there if (folder / rel).is_file()}
@@ -945,7 +1013,7 @@ def check(folder, p):
     except (OSError, ValueError, KeyError, TypeError):
         findings.append("_routes.json: cannot be read")
     # ... and what each file would be sent with: one Cache-Control at most, a year for tiles and for nothing
-    # else, and for mask tiles, whose addresses carry no stamp, their own shorter time
+    # else, and for mask tiles their own shorter time (MASKS)
     cache = {}
     for rel in sizes:
         path = "/" + rel
@@ -963,7 +1031,7 @@ def check(folder, p):
                             + ("a tile is kept for a year" if tile else "only tiles are kept for a year"))
         elif mask_tile and values != [MASKS]:
             findings.append(f"_headers: {path} would be sent with Cache-Control {values[0] if values else 'of the host default'}: "
-                            f"a mask tile, whose address carries no stamp, is sent with {MASKS}")
+                            f"a mask tile is sent with {MASKS}")
         sent = values[0] if values else "(the host's default: asked again every time)"
         cache[sent] = cache.get(sent, 0) + 1
     for pattern, _ in rules:
@@ -1226,6 +1294,7 @@ def main(argv=None):
         "taken_from": {name: str(path) for name, path in taken.items()}, "not_the_repositorys": elsewhere,
         "map_built": p["meta"].get("built_at"), "build_id": p["stamp"], "overlap": p["meta"].get("overlap"),
         "frozen_manifest": p["frozen"], "frozen_files": p["frozen_counts"]["files"], "frozen_bytes": p["frozen_counts"]["bytes"],
+        "stamps": {what: note["stamp"] for what, note in result["looked_at"]["stamps"].items()},
         "findings": result["findings"], "looked_at": result["looked_at"],
         "left_out": p["left_out"],
         "files": sorted(p["files"]),
@@ -1241,6 +1310,10 @@ def main(argv=None):
         print(f"  ... and {len(result['findings']) - 40} more (all of them in the report)")
     for line in p["left_out"]:
         print(f"  left out: {line}")
+    # The stamps the page puts into the addresses of the route files and of the mask tiles (THE STAMPS)
+    print("stamps: " + ", ".join(f"{note['files']} {what} {note['stamp'] or 'NONE'}"
+                                 for what, note in result["looked_at"]["stamps"].items())
+          + " (each file is asked for as <file>?v=<stamp>)")
     for name in elsewhere:
         print(f"  NOT THE REPOSITORY'S: {name} was taken from {taken[name]}: a trial, not the site to publish")
     print(f"report: {report_path}")

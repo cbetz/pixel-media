@@ -18,6 +18,21 @@ updates, from SEPTA's static GTFS:
   rails (Nov. 25). A train laid out on the shape would ride beside its
   track, so a rail shape takes the line of the main track that runs beside
   it (Tracks);
+- each direction on its own track (Nov. 27): where a line has two tracks,
+  a shape takes the one its direction uses, by the mapped ways' tags
+  (railway:preferred_direction) and, where they say nothing, the one to its
+  right in the direction of travel. A trolley's shape takes the mapped tram
+  line the same way (it was the timetable's own line, 2 to 6 px beside the
+  rails) and ends where the mapped track ends. The lines are the ones the
+  track paint lays its rails along (pixelmedia.railpaint): moved by the
+  config's "wgs84_to_nad83_m", corners rounded;
+- the datum shift: the timetable's lines and OpenStreetMap's are true WGS84,
+  the map's frame is NAD83 (pixelmedia.datum), 1.1 m apart in Media, which
+  is 3.7 map px. Every shape is moved by the config's shift before it is
+  projected (datum_shift), as the paint moves the tracks it draws;
+- which way a shape leads: "dir" and "to" of a rail or trolley shape, from
+  the timetable's trips (shape_runs), so the viewer can put a vehicle on the
+  shape of its direction by what its report says (transit_core.js snap);
 - which stretches of a rail or trolley shape are in a tunnel, where a map
   has any (OSM tunnel ways, matched by railway type and direction). Media
   has none: no railway way inside the map carries a tunnel tag, so the build
@@ -37,6 +52,7 @@ flat, so the drawn track is where the ground-level projection puts it.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import math
@@ -48,6 +64,7 @@ import numpy as np
 from shapely.geometry import LineString, box
 from shapely.strtree import STRtree
 
+from . import datum
 from .projection import REPO_ROOT, area_setup, load_config
 from .regions import union_lattice
 from .viewer_geo import lonlat_to_px
@@ -60,6 +77,9 @@ M_PER_DEG_LON = 111_320.0 * math.cos(math.radians(LAT0))
 
 DENSIFY_M = 5.0           # spacing for tunnel tests before simplifying
 SIMPLIFY_PX = 2.0         # about 0.6 m: well under a vehicle's width
+# A shape laid on mapped track stays this close to the track's line, and its points keep a tenth of a
+# pixel: a car is drawn centred on two rails 5 to 9 px apart, and 2 px beside them shows
+TRACK_SIMPLIFY_PX = 0.25
 # A rail shape that stays this close to one mapped main track, all the way, is
 # that track drawn loosely (the Media/Wawa shape strays up to 28 m from it; the
 # next railway over would be hundreds of meters away)
@@ -70,6 +90,12 @@ TUNNEL_ANGLE_DEG = 30.0
 # Which OSM railway types can carry each kind of vehicle underground;
 # trolleys may be mapped as tram, light_rail or subway.
 TUNNEL_TYPES = {"trolley": {"tram", "light_rail", "subway"}, "rail": {"rail"}}
+# The mapped ways a trolley's shape is laid on (Tracks); a railway's are the ways tagged usage=main
+TRAM_TYPES = {"tram", "light_rail"}
+# Track a vehicle in service passes only when nothing else leads on: a path over it loses to one without
+SIDE_SERVICES = {"spur", "siding", "yard"}
+# More ways through one junction-rich stretch than this are not searched (a town has a handful)
+MAX_PATHS = 2000
 
 
 def local_m(lon, lat):
@@ -130,6 +156,136 @@ def shapes_by_id(rows) -> dict:
     return out
 
 
+# In a shape's "to": every other place. A vehicle whose report names a destination that no shape of its
+# route names is on a shape that says this (viewer/transit_core.js boundFor)
+ANYWHERE = "*"
+
+
+def shape_runs(trips, directions=(), ahead=None) -> dict:
+    """shape_id -> {"dir", "to"}: which way the trips that run a shape go, in the timetable's own words.
+
+    "dir"  the trips' direction_id ("0" or "1"); None where the table has no such column or the shape's
+           trips differ
+    "to"   the destinations a vehicle on the shape may be bound for, sorted: the trips' trip_headsign,
+           and, for trips toward the middle of the network (directions.txt calls their direction
+           "Inbound"), the headsigns of the outbound trips of other routes that the same train runs
+           next (trips of one service_id and block_id). SEPTA's trains run through Center City: the
+           timetable's Media/Wawa trip 3500 ends at "Center City Philadelphia", its block goes on as a
+           Lansdale/Doylestown trip, and the live feed says "Doylestown" of that train while it is
+           still in Media
+
+    trips, directions: the rows of trips.txt and directions.txt (route_id, direction_id, direction);
+    without directions.txt no trip is known to run on.
+
+    ahead (stops_ahead): shape_id -> the stations a vehicle on the shape can still be bound for from
+    the map on. With it, a route of two directions of which ONE runs on as other routes' trips says
+    more. Which far ends a day's trains have is not the timetable's list (Nov. 27, 2026: Media/Wawa
+    trains bound for "Norristown TC", "Chestnut H East", "Lansdale"; the weekday trips name five other
+    ends), but the other direction ends on the line itself, at stations the timetable does list. So
+    the shapes of the other direction gain their trips' stations from the map on (a train that ends
+    short of the line's end names one of them: "Elwyn"), and the shapes of the direction that runs on
+    gain ANYWHERE: a destination that no shape of the route names leads that way. Only where the
+    stations of EVERY shape of the other direction are known: said without them, a train of the other
+    direction bound for a station the headsigns do not name would be sent the wrong way. A route none
+    of whose directions runs on (the trolley: each direction ends at its own end), or both, says no
+    more than before; nor does any route without `ahead`."""
+    way = {(d.get("route_id"), d.get("direction_id")): (d.get("direction") or "").strip().lower() for d in directions}
+    blocks = defaultdict(list)
+    for t in trips:
+        if t.get("block_id") and way.get((t.get("route_id"), t.get("direction_id"))):
+            blocks[(t.get("service_id"), t["block_id"])].append(t)
+    out = {}
+    of, on = defaultdict(lambda: defaultdict(set)), defaultdict(set)  # a route's shapes by direction; its directions that run on
+    for t in trips:
+        run = out.setdefault(t["shape_id"], {"dirs": set(), "to": set()})
+        run["dirs"].add(t.get("direction_id") or None)
+        of[t.get("route_id")][t.get("direction_id") or None].add(t["shape_id"])
+        if t.get("trip_headsign"):
+            run["to"].add(t["trip_headsign"])
+        if way.get((t.get("route_id"), t.get("direction_id"))) == "inbound":
+            for mate in blocks.get((t.get("service_id"), t.get("block_id")), ()):
+                if mate["route_id"] != t["route_id"] and mate.get("trip_headsign") \
+                        and way[(mate["route_id"], mate.get("direction_id"))] == "outbound":
+                    run["to"].add(mate["trip_headsign"])
+                    on[t.get("route_id")].add(t.get("direction_id"))
+    for route, by_dir in of.items():
+        if ahead is None or len(by_dir) != 2 or len(on[route]) != 1 or None in by_dir:
+            continue
+        (beyond,) = on[route]
+        (own,) = set(by_dir) - {beyond}
+        if any(len(out[sid]["dirs"]) != 1 for sids in by_dir.values() for sid in sids) or any(sid not in ahead for sid in by_dir[own]):
+            continue  # a shape run both ways, or stations not known: nothing more is said
+        for sid in by_dir[own]:
+            out[sid]["to"].update(ahead[sid])
+        for sid in by_dir[beyond]:
+            out[sid]["to"].add(ANYWHERE)
+    return {sid: {"dir": next(iter(run["dirs"])) if len(run["dirs"]) == 1 else None, "to": sorted(run["to"])}
+            for sid, run in out.items()}
+
+
+def stops_ahead(gtfs, feed: str, trips, lines: dict, clip_box, ground=None, shift_m=None) -> dict:
+    """shape_id -> the names of the stations a vehicle on the shape can still be bound for once it is
+    on the map, sorted: every stop of the shape's trips from the map on. A trip's stops are taken in
+    its own order from the first one that lies at or after the place where the shape first comes onto
+    the map (measured along the timetable's line); a stop the vehicle has passed before it reaches
+    the map is no destination of a vehicle that is on the map (Media/Wawa outbound: Media, Elwyn,
+    Wawa; not Moylan-Rose Valley, 530 m before drawn ground). A shape that never comes onto the map
+    has an empty list; a shape none of whose trips has stop times is left out (not known).
+
+    gtfs, feed: SEPTA's gtfs_public.zip and which of its two timetables ("rail"): that one's
+    stops.txt and stop_times.txt are read, in memory. The railways' stop_times.txt is 2.9 MB; the bus
+    feed's (134 MB, the trolley's among them) is not for this: the trolley's file says no more than
+    its headsigns. A timetable without the two tables gives {}.
+    trips: the rows of that timetable's trips.txt; lines: shapes_by_id of its shapes.txt.
+    clip_box, ground, shift_m: the map, as shape_pieces takes them (the shape and its stops are true
+    WGS84 and are moved by shift_m first; the box and the ground are the map's own)."""
+    from shapely.geometry import Point
+
+    with zipfile.ZipFile(gtfs) as outer, zipfile.ZipFile(io.BytesIO(outer.read(f"google_{feed}.zip"))) as inner:
+        if not {"stops.txt", "stop_times.txt"} <= set(inner.namelist()):
+            return {}
+        rows = lambda name: csv.DictReader(io.StringIO(inner.read(name).decode("utf-8-sig")))
+        stops = {s["stop_id"]: s for s in rows("stops.txt")}
+        calls = defaultdict(list)
+        for r in rows("stop_times.txt"):
+            calls[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"]))
+    bx0, by0 = local_m(clip_box[0], clip_box[1])
+    bx1, by1 = local_m(clip_box[2], clip_box[3])
+    area = box(float(bx0), float(by0), float(bx1), float(by1))
+    if ground is not None:
+        area = area.intersection(ground)
+
+    def local(lon, lat):
+        if shift_m:
+            lon, lat = datum.wgs84_to_working(lon, lat, shift_m=shift_m)
+        return np.column_stack(local_m(lon, lat))
+
+    runs = defaultdict(set)  # a shape's trips, each as its stops in order
+    for t in trips:
+        if t.get("trip_id") in calls:
+            runs[t["shape_id"]].add(tuple(sid for _, sid in sorted(calls[t["trip_id"]])))
+    out = {}
+    for shape_id, trips_stops in runs.items():
+        if shape_id not in lines:
+            continue
+        line = LineString(local(*lines[shape_id]))
+        inside = line.intersection(area)
+        parts = [g for g in getattr(inside, "geoms", [inside]) if isinstance(g, LineString) and g.length >= 1]
+        names = set()
+        if parts:
+            first = min(line.project(Point(c)) for g in parts for c in (g.coords[0], g.coords[-1]))
+            where = {}  # a stop -> how far along the line it lies
+            for ids in trips_stops:
+                known = [sid for sid in ids if sid in stops]
+                for sid in known:
+                    if sid not in where:
+                        where[sid] = line.project(Point(local([float(stops[sid]["stop_lon"])], [float(stops[sid]["stop_lat"])])[0]))
+                start = next((i for i, sid in enumerate(known) if where[sid] >= first), len(known))
+                names.update(stops[sid].get("stop_name") or sid for sid in known[start:])
+        out[shape_id] = sorted(names)
+    return out
+
+
 # --- tunnels ----------------------------------------------------------------------
 class Tunnels:
     """OSM tunnel ways in local meters, queried by railway type."""
@@ -179,41 +335,164 @@ class Tunnels:
 
 
 # --- mapped track -----------------------------------------------------------------
-class Tracks:
-    """OpenStreetMap's main-line railway track, in local meters: the ways
-    tagged railway=rail and usage=main, joined end to end where they meet,
-    so each line is one track across the map (sidings, yards and crossovers
-    are left out: a train is not laid out on them)."""
+def datum_shift(meta: dict):
+    """The (east, north) meters by which true WGS84 coordinates are moved into the map's frame: the
+    "wgs84_to_nad83_m" of the configs of the areas map.json names (pixelmedia.datum: the track paint
+    moves OpenStreetMap's lines by it, and so must whatever is laid on the painted track). None where
+    no area has the key. Areas of one map that disagree are refused: ValueError."""
+    shifts = {tuple(float(v) for v in load_config(a["area"]).get("wgs84_to_nad83_m") or (0.0, 0.0))
+              for a in meta.get("areas") or ()}
+    if len(shifts) > 1:
+        raise ValueError(f"the areas of map version {meta.get('version')} move WGS84 coordinates by different "
+                         f"amounts ({sorted(shifts)}): one map has one frame, and its shapes one shift")
+    shift = next(iter(shifts), (0.0, 0.0))
+    return shift if any(shift) else None
 
-    def __init__(self, osm: dict):
+
+def _left_of(line: LineString, points) -> float:
+    """How far to the left of `line`, in its own direction, the points lie on average (negative: to its
+    right). Meters, x east and y north."""
+    total = 0.0
+    for q in points:
+        d = line.project(q)
+        a, b = line.interpolate(max(d - 1.0, 0.0)), line.interpolate(min(d + 1.0, line.length))
+        p = line.interpolate(d)
+        total += ((b.x - a.x) * (q.y - p.y) - (b.y - a.y) * (q.x - p.x)) / max(math.hypot(b.x - a.x, b.y - a.y), 1e-9)
+    return total / max(len(points), 1)
+
+
+class Tracks:
+    """OpenStreetMap's track, in local meters, as the lines a vehicle is laid out on.
+
+    lines   the main-line railway track: the ways tagged railway=rail and usage=main, joined end to end
+            where they meet, so each line is one track across the map (sidings, yards and crossovers
+            are left out: a train is not laid out on them)
+    ways    the trolley's track: every way tagged railway=tram or light_rail, each on its own with its
+            tags. A trolley's line through them is found for each shape (follow): through a switch,
+            over a crossover, along the track its direction uses
+
+    Both are what the track paint draws (pixelmedia.railpaint): moved by shift_m, the config's
+    "wgs84_to_nad83_m" (OpenStreetMap is true WGS84; without it they lie 1.1 m, 3.7 map px, beside
+    the painted rails), and with their corners rounded as the paint rounds them (railpaint._rounded:
+    a mapped curve is straight pieces that turn by up to 10 degrees, the painted one is not)."""
+
+    def __init__(self, osm: dict, shift_m=None):
         from shapely.ops import linemerge
 
-        ways = []
+        from .railpaint import _rounded
+
+        self.rounded = _rounded
+        main, self.ways, self.tagged = [], [], []
         for el in osm.get("elements", []):
             tags, geom = el.get("tags") or {}, el.get("geometry")
-            if el.get("type") != "way" or tags.get("railway") != "rail" or tags.get("usage") != "main":
+            if el.get("type") != "way" or not geom or len(geom) < 2:
                 continue
-            if geom and len(geom) >= 2:
-                ways.append(LineString(np.column_stack(local_m([g["lon"] for g in geom], [g["lat"] for g in geom]))))
-        merged = linemerge(ways) if ways else None
-        self.lines = [] if merged is None else list(getattr(merged, "geoms", [merged]))
+            lon, lat = [g["lon"] for g in geom], [g["lat"] for g in geom]
+            if shift_m:
+                lon, lat = datum.wgs84_to_working(lon, lat, shift_m=shift_m)
+            line = LineString(np.column_stack(local_m(lon, lat)))
+            if tags.get("railway") == "rail" and tags.get("usage") == "main":
+                main.append(line)
+                self.tagged.append((line, tags))
+            elif tags.get("railway") in TRAM_TYPES:
+                self.ways.append((line, tags))
+        merged = linemerge(main) if main else None
+        joined = [] if merged is None else list(getattr(merged, "geoms", [merged]))
+        self.lines = [_rounded(g) for g in joined]
+        # which mapped ways each joined line is made of (their tags may say which way it is run)
+        self.made_of = [[(w, tags) for w, tags in self.tagged if g.distance(w.interpolate(0.5, normalized=True)) < 0.01]
+                        for g in joined]
 
-    def follow(self, part: LineString, area):
-        """`part` (a stretch of a rail shape inside `area`, local meters)
-        moved onto the track that runs beside it: that track's own stretch
-        inside `area`, in the shape's direction. It ends where the track
-        leaves the area, which is beside where the shape did, a little
-        before or after. The track must stay within TRACK_NEAR_M of the
-        shape all the way (the nearest on average wins); where none does,
-        `part` comes back as it is."""
+    @staticmethod
+    def _against(way: LineString, tags: dict, forward: bool) -> bool:
+        """Is a way run against the direction its tags give it? forward: the vehicle runs the way from
+        its first point to its last."""
+        said = str(tags.get("railway:preferred_direction", "")).lower()
+        return (said == "forward" and not forward) or (said == "backward" and forward)
+
+    def _paths(self, area):
+        """Every line a trolley can take through the mapped ways, each in both directions: [(LineString,
+        [(way, tags, forward?)])]. A line runs from a way's loose end, or from a way's end outside
+        `area`, through the junctions to another such end, and takes no way twice. (A way's end outside
+        the area ends the line: two tracks that meet far outside the map would otherwise be one line
+        that passes the map twice.)"""
+        ends = defaultdict(list)  # a node -> [(way index, is it the way's first point?)]
+        for i, (line, _) in enumerate(self.ways):
+            for first in (True, False):
+                x, y = line.coords[0 if first else -1][:2]
+                ends[(round(x, 2), round(y, 2))].append((i, first))
         from shapely.geometry import Point
 
+        node = lambda i, first: tuple(round(v, 2) for v in self.ways[i][0].coords[0 if first else -1][:2])
+        outside = {n for n in ends if not area.contains(Point(n))}
+        paths = []
+
+        def walk(i, first, steps):
+            steps = steps + [(i, first)]
+            there = node(i, not first)
+            onward = [] if there in outside else [(j, f) for j, f in ends[there] if all(j != k for k, _ in steps)]
+            if not onward:
+                paths.append(steps)
+            if len(paths) > MAX_PATHS:
+                raise ValueError(f"more than {MAX_PATHS} lines lead through the mapped tram ways: too many "
+                                 "junctions to tell a trolley's line among them (Tracks._paths)")
+            for j, f in onward:
+                walk(j, f, steps)
+
+        for n, here in ends.items():
+            if len(here) == 1 or n in outside:
+                for i, first in here:
+                    walk(i, first, [])
+        out = []
+        for steps in paths:
+            coords = []
+            for i, first in steps:
+                c = list(self.ways[i][0].coords) if first else list(self.ways[i][0].coords)[::-1]
+                coords.extend(c if not coords else c[1:])
+            out.append((LineString(coords), [(self.ways[i][0], self.ways[i][1], first) for i, first in steps]))
+        return out
+
+    def follow(self, part: LineString, area, kind: str = "rail"):
+        """`part` (a stretch of a rail or trolley shape inside `area`, local meters) moved onto the
+        track that runs beside it, in the shape's direction. The track must stay within TRACK_NEAR_M
+        of the shape all the way; where none does, `part` comes back as it is.
+
+        Where more than one track does (the two tracks of a line), the shape takes the one its
+        direction uses: first the one whose ways' railway:preferred_direction tags it runs with (the
+        fewer meters against a tag, the better), then the one with less side track in it (a spur, a
+        siding, a yard: SIDE_SERVICES), then the one to the right in the direction of travel.
+
+        A rail shape takes the track's own stretch inside `area`: it ends where the track leaves the
+        area, which is beside where the shape did, a little before or after. A trolley's takes the
+        stretch beside itself: it ends abreast of the shape's end, at the track's end where the shape
+        runs past it, and where the shape was cut at the area's edge, where the track leaves the area."""
+        from shapely.geometry import Point
+        from shapely.ops import substring
+
         samples = [part.interpolate(d) for d in np.append(np.arange(0.0, part.length, 10.0), part.length)]
-        best, best_mean = None, math.inf
-        for line in self.lines:
+        if kind == "rail":
+            found = [(line, [(w, tags, None) for w, tags in ways]) for line, ways in zip(self.lines, self.made_of)]
+        else:
+            found = [(self.rounded(line), steps) for line, steps in self._paths(area)] if self.ways else []
+        best, best_key, near = None, None, part.buffer(TRACK_NEAR_M)
+        for line, steps in found:
             dist = [line.distance(q) for q in samples]
-            if max(dist) <= TRACK_NEAR_M and np.mean(dist) < best_mean:
-                best, best_mean = line, float(np.mean(dist))
+            if max(dist) > TRACK_NEAR_M:
+                continue
+            s0, s1 = line.project(samples[0]), line.project(samples[-1])
+            if s0 == s1 or (kind != "rail" and s0 > s1):
+                continue  # a trolley's line is searched in both directions: this is the other one
+            against = side = 0.0
+            for way, tags, forward in steps:
+                if forward is None:  # a joined railway line: which way round the way lies in it
+                    forward = (line.project(Point(way.coords[0])) < line.project(Point(way.coords[-1]))) == (s0 < s1)
+                beside = way.intersection(near).length
+                against += beside if self._against(way, tags, forward) else 0.0
+                side += beside if tags.get("service") in SIDE_SERVICES else 0.0
+            left = _left_of(line if s0 < s1 else line.reverse(), samples)
+            key = (round(against, 1), round(side, 1), -round(left, 2), float(np.mean(dist)))
+            if best_key is None or key < best_key:
+                best, best_key = line, key
         if best is None:
             return part
         s0, s1 = best.project(samples[0]), best.project(samples[-1])
@@ -224,7 +503,14 @@ class Tracks:
         # The track may cross the area more than once: the stretch beside this part of the shape
         piece = min(pieces, key=lambda g: g.distance(best.interpolate((s0 + s1) / 2)))
         a0, a1 = best.project(Point(piece.coords[0])), best.project(Point(piece.coords[-1]))
-        return piece if (a1 - a0) * (s1 - s0) > 0 else piece.reverse()
+        piece = piece if (a1 - a0) * (s1 - s0) > 0 else piece.reverse()
+        if kind == "rail":
+            return piece
+        # A trolley's shape may end in the middle of the map (a short turn, the end of the line)
+        edge = area.boundary
+        t0 = 0.0 if edge.distance(samples[0]) < 1.0 else piece.project(samples[0])
+        t1 = piece.length if edge.distance(samples[-1]) < 1.0 else piece.project(samples[-1])
+        return substring(piece, t0, t1) if t1 - t0 >= 1.0 else part
 
 
 # --- drawn ground -----------------------------------------------------------------
@@ -242,6 +528,31 @@ def px_to_lonlat(fit: dict, x, y):
         px, py = lonlat_to_px(fit, fit["lon0"] + u * fit["su"], fit["lat0"] + v * fit["sv"])
         u, v = u + a * (x - px) + b * (y - py), v + c * (x - px) + d * (y - py)
     return fit["lon0"] + u * fit["su"], fit["lat0"] + v * fit["sv"]
+
+
+# The stamp a description carries of the files it stands for: this many hex digits (64 bits)
+STAMP_DIGITS = 16
+
+
+def stamp(files: dict) -> str:
+    """The stamp of a set of built files, by their own bytes: what routes.json says of its
+    routes/<id>.json and occlusion.json of its mask tiles ("stamp"), and what the page puts into
+    their addresses as ?v=<stamp> (viewer/transit.js). A browser may keep such a file for an hour
+    or a day under its name; a build that changes one byte of one file changes the stamp, and so
+    every address, and the page that reads the new description asks for none of the old files.
+
+    files: {name: bytes, or the path of a file}, the name as the page asks for the file beside
+    its description ("routes/MED.json", "occlusion_files/13/8_7.png"). The stamp is the first
+    STAMP_DIGITS hex digits of the SHA-256 of one line a file, "<SHA-256 of its bytes>  <name>"
+    and a line feed, in the order of the names as text (what `shasum -a 256 <the files, sorted>
+    | shasum -a 256` prints). Nothing else is in it (no date, no folder of this machine): the
+    same files give the same stamp again."""
+    lines = hashlib.sha256()
+    for name in sorted(files):
+        data = files[name]
+        lines.update(f"{hashlib.sha256(data if isinstance(data, bytes) else Path(data).read_bytes()).hexdigest()}"
+                     f"  {name}\n".encode())
+    return lines.hexdigest()[:STAMP_DIGITS]
 
 
 def read_map(version: str, root=None) -> dict:
@@ -405,14 +716,20 @@ def remove_spikes(x, y):
 
 
 def shape_pieces(lon, lat, fit: dict, clip_box, kind: str, tunnels: Tunnels | None, ground=None,
-                 tracks: Tracks | None = None):
+                 tracks: Tracks | None = None, shift_m=None):
     """One GTFS shape -> pieces inside `clip_box` (lon/lat), each
     {"pts": [x0, y0, x1, y1, ...] map px (integers), "tunnels": [[d0, d1], ...]
     px along the piece}. A route that leaves the map and comes back makes
     two pieces. `ground` (ground_local): the pieces are cut to it as well,
     so they end where drawn ground ends, not at the map's lon/lat box, most
-    of whose corners no frame covers. `tracks`: a rail shape's pieces are
-    moved onto the mapped track beside them (Tracks.follow)."""
+    of whose corners no frame covers. `tracks`: a rail or trolley shape's
+    pieces are moved onto the mapped track beside them (Tracks.follow); such
+    a piece keeps to the track's line within TRACK_SIMPLIFY_PX and its points
+    a tenth of a pixel. `shift_m` (datum_shift): the shape is true WGS84 and
+    is moved by that many meters (east, north) into the map's frame first;
+    `clip_box` and `ground` are the map's own and are not moved."""
+    if shift_m:
+        lon, lat = datum.wgs84_to_working(lon, lat, shift_m=shift_m)
     x, y = remove_spikes(*local_m(lon, lat))
     line = LineString(np.column_stack([x, y]))
     bx0, by0 = local_m(clip_box[0], clip_box[1])
@@ -426,8 +743,10 @@ def shape_pieces(lon, lat, fit: dict, clip_box, kind: str, tunnels: Tunnels | No
     for part in parts:
         if not isinstance(part, LineString) or part.length < 1:
             continue
-        if tracks is not None and kind == "rail":
-            part = tracks.follow(part, area)
+        laid = part
+        if tracks is not None and kind in ("rail", "trolley"):
+            part = tracks.follow(part, area, kind)
+        tolerance, digits = (SIMPLIFY_PX, 0) if part is laid else (TRACK_SIMPLIFY_PX, 1)
         dense = np.asarray(part.segmentize(DENSIFY_M).coords)
         flags = tunnels.flags(dense[:, 0], dense[:, 1], kind) if tunnels else np.zeros(len(dense), bool)
         flags = fill_tunnel_gaps(flags, dense)
@@ -438,7 +757,7 @@ def shape_pieces(lon, lat, fit: dict, clip_box, kind: str, tunnels: Tunnels | No
             seg = LineString(px[a:b + 1]) if b > a else None
             if seg is None:
                 continue
-            coords = np.asarray(seg.simplify(SIMPLIFY_PX, preserve_topology=False).coords)
+            coords = np.asarray(seg.simplify(tolerance, preserve_topology=False).coords)
             if pieces_px:
                 coords = coords[1:]  # shared with the end of the previous run
             pieces_px.append(coords)
@@ -454,5 +773,7 @@ def shape_pieces(lon, lat, fit: dict, clip_box, kind: str, tunnels: Tunnels | No
             if flag:
                 tunnel_runs.append([round(float(d[start]), 1), round(float(d[end]), 1)])
             i += count
-        out.append({"pts": [int(round(v)) for v in pts.ravel()], "tunnels": tunnel_runs})
+        # whole pixels, or tenths on mapped track (a whole number is written as one either way)
+        whole = [round(float(v), digits) for v in pts.ravel()]
+        out.append({"pts": [int(v) if v == int(v) else v for v in whole], "tunnels": tunnel_runs})
     return out

@@ -20,6 +20,25 @@ export const RAIL_SNAP_PX = 120;    // about 30-40 m
 export const OTHER_LINE_PX = 15;
 export const BACKTRACK_PX = 40;     // GPS jitter allowed backward along a shape before it counts as the wrong direction
 export const MAX_GLIDE_PX = 6000;   // more than this in one update (about 1.5 km) is a jump, not a drive
+// Trains and trolleys keep to the track of their direction (snap, wayOf).
+// A vehicle reported this many meters along a track from where its place was last noted, two reports in
+// a row, is going that way; to be turned round it must be reported farther on still (GO_ON_M). A
+// position that is off by 20 m, now ahead and now behind, moves 40 m at most. As far behind where it is
+// drawn, two reports in a row, and it is put back there (planMove)
+export const MOVE_M = 60;
+// Against what its report says (its destination) it takes this many meters, unless its reported heading
+// points that way too
+export const OVERRULE_M = 150;
+// A vehicle is turned round when a later report is this much farther on than the nearest of those that
+// were far enough: one that stands is reported at places that differ by 40 m at most, one that moves
+// goes on
+export const GO_ON_M = 45;
+export const HEADING_DEG = 45;      // a reported heading counts where it lies this close to a track's direction
+// A bus keeps to no track, and the two directions of its route lie on one line along most streets. It is
+// told apart by the shape it is already moving along; when it is first put on a shape there is no
+// movement yet, and its reported heading decides: a shape whose direction is more than this many degrees
+// off the heading runs against it (snap, runsAgainst)
+export const AGAINST_DEG = 120;
 
 // The map camera foreshortens the ground: one meter is 2.4 to 3.4 map px
 // depending on its compass direction. Vehicle layout (car lengths, spacing,
@@ -60,7 +79,10 @@ export function prepareShape(s, inv = IDENTITY) {
     x0 = Math.min(x0, pts[2 * i]); x1 = Math.max(x1, pts[2 * i]);
     y0 = Math.min(y0, pts[2 * i + 1]); y1 = Math.max(y1, pts[2 * i + 1]);
   }
-  return { id: s.id, pts, cum, cumM, inv, length: cum[n - 1], tunnels: s.tunnels || [], bbox: [x0, y0, x1, y1] };
+  // dir, to: which way the shape leads, where its file says so (a rail or trolley shape of a build that
+  // lays each direction on its own track; undefined in an older file, and snap() is then as it was)
+  return { id: s.id, pts, cum, cumM, inv, length: cum[n - 1], tunnels: s.tunnels || [], bbox: [x0, y0, x1, y1],
+           dir: s.dir, to: Array.isArray(s.to) ? s.to : [] };
 }
 
 export const lengthM = (shape) => shape.cumM[shape.cumM.length - 1];
@@ -118,6 +140,116 @@ export function projectOnto(shape, x, y) {
   return { dist: best, along: bestAlong };
 }
 
+// --- which way a vehicle goes -------------------------------------------------------------
+// Where a line has two tracks, each direction's shape lies on its own (scripts/35_build_transit.py), and
+// such a shape says which way it leads: shape.dir (the timetable's direction) and shape.to (the
+// destinations of the trips that run it). A train or a trolley is put on a shape of ITS direction and
+// stays there. A position alone cannot tell: the two tracks lie 9 px apart and a train's reported
+// position is off by more, so a standing train would hop from track to track.
+const plain = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const words = (s) => String(s ?? "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+
+// Do a destination's words (dw, from the i-th on) spell the beginning of a name's (nw, from the j-th on)?
+// Each is the beginning of the name's next word or, after the first word, the first letters of its next
+// two or more ("TC" for "Transit Center").
+const spells = (dw, nw, i = 0, j = 0) => i === dw.length || (j < nw.length && (
+  (nw[j].startsWith(dw[i]) && spells(dw, nw, i + 1, j + 1))
+  || (i > 0 && dw[i].length > 1 && j + dw[i].length <= nw.length
+      && [...dw[i]].every((c, k) => nw[j + k][0] === c) && spells(dw, nw, i + 1, j + dw[i].length))));
+
+// Does a shape lead where a report says its vehicle is bound? The names are the timetable's; the train
+// feed shortens some ("Temple U" for "Temple University", "Chestnut H East" for "Chestnut Hill East",
+// "Norristown TC" for "Norristown Transit Center"), so the beginning of a name is enough, of the whole or
+// word by word (spells), four letters or more in all; and a name of four letters or more with words after
+// it is still that name ("Wawa Station"). ANYWHERE in a shape's list is no name: boundFor.
+export function leadsTo(shape, dest) {
+  const d = plain(dest), dw = words(dest);
+  return d.length > 0 && (shape.to || []).some((name) => {
+    const n = plain(name), nw = words(name);
+    return n === d || (d.length >= 4 && (n.startsWith(d) || spells(dw, nw)))
+      || (n.length >= 4 && nw.length < dw.length && nw.every((w, i) => dw[i] === w));
+  });
+}
+
+// A railway's trains run on through the middle of the network onto other lines, and the feed names the
+// far end of the run: which far ends a day's runs have is not the timetable's list. The other direction
+// ends on the line itself, and its shapes name every station it can end at (scripts/35_build_transit.py).
+// So the build ends the list of a shape of the direction that runs on with ANYWHERE: every other place.
+export const ANYWHERE = "*";
+
+// The shapes, of those that say which way they lead, on which a vehicle bound for `dest` runs: the ones
+// that name it (leadsTo); where none does and the report HAS a destination, the ones whose list says
+// ANYWHERE. A file that does not say so (an older one, the trolley's: each of its directions ends at its
+// own end) names what it names, and an empty or missing destination decides nothing, as before.
+function boundFor(shapes, dest) {
+  const led = shapes.filter((s) => s.dir !== undefined);
+  const named = led.filter((s) => leadsTo(s, dest));
+  return named.length || !plain(dest) ? named : led.filter((s) => (s.to || []).includes(ANYWHERE));
+}
+
+// Meters a move of (dx, dy) map px goes along a shape at `along`, forward positive
+function metersAlong(shape, along, dx, dy) {
+  const inv = shape.inv || IDENTITY, angle = pointAt(shape, along).angle;
+  const [te, tn] = pxToGround(inv, Math.cos(angle), Math.sin(angle));
+  const [e, n] = pxToGround(inv, dx, dy);
+  return (e * te + n * tn) / (Math.hypot(te, tn) || 1);
+}
+
+// The direction (a shape.dir) of a vehicle reported at (x, y), or null when nothing tells it.
+// way: what is remembered of the vehicle between reports, an object the caller keeps ({} when it is first
+// seen). found: [{s, p}], the shapes in reach that say which way they lead, each with its projection.
+// all: every shape the vehicle may be on, in reach or not.
+// In this order:
+// 1. where it has moved: more than MOVE_M along a track from where its place was last noted (way.x,
+//    way.y), or more than OVERRULE_M where that goes against its destination and its heading does not
+//    point that way too. One report does not say so: the first such report starts a watch (way.seen, the
+//    direction; way.far, how far; way.watch, how many reports the watch has lasted) and a report back
+//    within that distance ends it. The way it is put already is believed with the next report of the
+//    watch, and its place is noted anew, so the noted place follows a vehicle that runs on. The OTHER
+//    way is believed only when it GOES ON: a report GO_ON_M farther on than the nearest of the watch. So
+//    one report far from its vehicle's place, ahead or behind, turns nothing round, nor does a far place
+//    given twice (the train feed gives a place again until it has a new one), nor a vehicle that was
+//    first seen at a place it was not at and stands. Kept until it moves the other way as far, or its
+//    destination changes (a trolley at the end of its line: a new errand);
+// 2. what the report says: its destination, where the shapes of one direction alone lead there (leadsTo,
+//    asked of all its shapes: where it is bound does not hang on which of them is in reach); else its
+//    heading, where the shapes of one direction alone run within HEADING_DEG of it (trains often report
+//    none);
+// 3. the direction it was put on before (way.dir), so jitter does not turn it round;
+// 4. nothing: null, and the nearest shape is taken, as for a bus.
+function wayOf(way, found, all, x, y, dest, heading) {
+  if (way.dest !== dest || way.x === undefined) Object.assign(way, { dest, moved: undefined, seen: undefined, far: 0, watch: 0, x, y });
+  const only = (list) => { const dirs = new Set(list.map((s) => s.dir)); return dirs.size === 1 ? [...dirs][0] : undefined; };
+  const facing = !Number.isFinite(heading) ? undefined : only(found.filter(({ s, p }) => {
+    const d = Math.abs(pointAt(s, p.along).bearing - heading) % 360;
+    return Math.min(d, 360 - d) <= HEADING_DEG;
+  }).map(({ s }) => s));
+  const told = only(boundFor(all, dest)) ?? facing;
+  const put = way.moved ?? told ?? way.dir; // the way it is put so far
+  let seen, far = 0;
+  for (const { s, p } of found) {
+    const need = told !== undefined && s.dir !== told && s.dir !== facing ? OVERRULE_M : MOVE_M;
+    far = metersAlong(s, p.along, x - way.x, y - way.y);
+    if (far > need) { seen = s.dir; break; }
+  }
+  if (seen === undefined || seen !== way.seen) Object.assign(way, { seen, far: seen === undefined ? 0 : far, watch: seen === undefined ? 0 : 1 });
+  else if (seen === put || far > way.far + GO_ON_M) Object.assign(way, { moved: seen, seen: undefined, far: 0, watch: 0, x, y });
+  else Object.assign(way, { far: Math.min(way.far, far), watch: way.watch + 1 });
+  return way.moved ?? told ?? way.dir ?? null;
+}
+
+// Does a shape run against a reported heading where a vehicle would be put on it, at `along`? Its
+// direction there, and HOP_PX before and after it, is more than AGAINST_DEG off the heading at one of
+// the three: a bus reported at a street corner is put on either street, and its heading is the old
+// street's, the new one's or between them (no corner of a bus route here turns more than a right angle,
+// so the shape that runs its way is within 100 degrees at all three).
+function runsAgainst(shape, along, heading) {
+  return [along - HOP_PX, along, along + HOP_PX].some((a) => {
+    const d = Math.abs(pointAt(shape, a).bearing - heading) % 360;
+    return Math.min(d, 360 - d) > AGAINST_DEG;
+  });
+}
+
 // Snap a reported position onto one of its route's shapes. A vehicle that was
 // already on a shape prefers to stay on it and to move forward: two
 // directions of a route often share a street, and only the shape it is
@@ -126,22 +258,52 @@ export function projectOnto(shape, x, y) {
 // Options: maxPx (RAIL_SNAP_PX for trains); others, shapes of other lines a
 // vehicle may also be on (where lines share track a train runs onto another
 // line's, and TrainView's line label can name the line a train runs next),
-// each costing OTHER_LINE_PX more than the vehicle's own.
-export function snap(shapes, x, y, prev = null, { maxPx = MAX_SNAP_PX, others = [] } = {}) {
+// each costing OTHER_LINE_PX more than the vehicle's own; way, dest, heading: for
+// a train or a trolley, what is remembered of it (an object the caller keeps
+// from report to report, {} at first) and what its report says. With `way`,
+// the shapes that say which way they lead (shape.dir) are told apart by the
+// vehicle's direction (wayOf) and no longer by a step backward: one of the
+// other direction is not taken at all (where none of its own is in reach,
+// the vehicle is on no shape: it is not laid on the other direction's track,
+// facing the wrong way). Without it, and on shapes that say nothing (an
+// older route file, a bus), everything is as it was, but for this: a vehicle
+// without `way` that reports a `heading` (a bus) and is on no shape yet
+// (first seen, or coming back onto its route) is not put on a shape that
+// runs against that heading while another is in reach (runsAgainst). Before,
+// the nearer of the two directions was taken, which on one line is either,
+// and a bus stood facing backward until it had driven BACKTRACK_PX. From its
+// second report on its movement decides, as ever: a heading that is stale or
+// wrong can then turn nothing round. A heading of exactly 0 is taken for
+// none (a feed's word for "not known"; a bus that does face north loses this
+// help and nothing else).
+export function snap(shapes, x, y, prev = null, { maxPx = MAX_SNAP_PX, others = [], way = null, dest, heading } = {}) {
   let best = null, bestCost = Infinity;
+  const facing = way === null && !(prev && prev.shape) && Number.isFinite(heading) && heading !== 0 ? heading : null;
   const own = new Set(shapes);
-  for (const s of own.size === shapes.length && !others.length ? shapes : [...shapes, ...others.filter((o) => !own.has(o))]) {
+  const found = [];
+  const all = own.size === shapes.length && !others.length ? shapes : [...shapes, ...others.filter((o) => !own.has(o))];
+  for (const s of all) {
     const [x0, y0, x1, y1] = s.bbox;
     if (x < x0 - maxPx || x > x1 + maxPx || y < y0 - maxPx || y > y1 + maxPx) continue;
     const p = projectOnto(s, x, y);
     if (p.dist > maxPx) continue;
+    found.push({ s, p });
+  }
+  const led = way ? found.filter(({ s }) => s.dir !== undefined) : [];
+  const going = led.length ? wayOf(way, led, all, x, y, dest, heading) : null;
+  for (const { s, p } of found) {
+    const told = way !== null && s.dir !== undefined;
+    if (told && going !== null && s.dir !== going) continue;
     let cost = p.dist + (own.has(s) ? 0 : OTHER_LINE_PX);
     if (prev && prev.shape) {
-      if (prev.shape.id === s.id) cost += p.along < prev.along - BACKTRACK_PX ? 80 : -5;
+      if (prev.shape.id === s.id) cost += !told && p.along < prev.along - BACKTRACK_PX ? 80 : -5;
       else cost += 10;
     }
+    if (told && leadsTo(s, dest)) cost -= 2; // of two shapes on one track, the one that goes all the way there
+    if (facing !== null && s.dir === undefined && runsAgainst(s, p.along, facing)) cost += maxPx; // farther than any in reach
     if (cost < bestCost) { bestCost = cost; best = { shape: s, along: p.along, dist: p.dist }; }
   }
+  if (way && best && best.shape.dir !== undefined) way.dir = best.shape.dir;
   return best;
 }
 
@@ -165,7 +327,18 @@ export const HOP_PX = 30; // shorter moves (snapping onto the road, GPS jitter) 
 // train), which never makes a straight-line move. A train's cars are laid out
 // along the track, so on a straight line it would collapse into one car facing
 // the line (Nov. 18: 60% of train frames in a replay of live data).
-export function planMove(from, to, inv = IDENTITY, { maxPx = MAX_SNAP_PX, track = false } = {}) {
+// way: the vehicle keeps to its direction (snap). On a shape that says which
+// way it leads it then holds still through a step backward and never runs
+// back: had it gone the other way far enough to be believed, snap() would
+// have put it on a shape of the other direction. Only where two reports in a
+// row place it more than MOVE_M behind where it is drawn (way.behind) is it
+// put back there at once: it had been drawn ahead of itself (one report far
+// ahead of a standing train, and it would stand there for its whole stop).
+// Not during the first two reports of a watch for the other direction
+// (wayOf): the next may turn it round, and it then runs on from where it is.
+export function planMove(from, to, inv = IDENTITY, { maxPx = MAX_SNAP_PX, track = false, way = null } = {}) {
+  const kept = way !== null && !!from.shape && !!to.shape && to.shape.dir !== undefined;
+  if (way && !kept) way.behind = 0;
   if (from.shape && to.shape) {
     // From where the vehicle is now, measured along the shape it is moving onto: the
     // same shape, or another one on the same track (a train running onto another
@@ -175,12 +348,17 @@ export function planMove(from, to, inv = IDENTITY, { maxPx = MAX_SNAP_PX, track 
       const p = projectOnto(to.shape, from.x, from.y);
       a0 = p.dist <= maxPx ? p.along : null;
     }
+    if (kept) way.behind = a0 !== null && pxToM(to.shape, a0) - pxToM(to.shape, to.along) > MOVE_M ? (way.behind || 0) + 1 : 0;
     if (a0 !== null && to.along >= a0 && to.along - a0 <= MAX_GLIDE_PX) {
       // Glide at a steady ground speed, so a vehicle doesn't speed up on screen
       // when the road turns toward a less foreshortened direction
       return { kind: "along", shape: to.shape, m0: pxToM(to.shape, a0), m1: pxToM(to.shape, to.along), end: to };
     }
-    if (a0 !== null && a0 - to.along <= BACKTRACK_PX) {
+    if (kept && way.behind >= 2 && !(way.seen !== undefined && way.seen !== to.shape.dir && way.watch <= 2)) {
+      way.behind = 0;
+      return { kind: "jump", end: to };
+    }
+    if (a0 !== null && (a0 - to.along <= BACKTRACK_PX || (kept && a0 > to.along))) {
       // A small step backward is GPS jitter: hold still on the track
       const m = pxToM(to.shape, a0);
       return { kind: "along", shape: to.shape, m0: m, m1: m, end: { ...pointAt(to.shape, a0), shape: to.shape, along: a0 } };
@@ -303,13 +481,27 @@ export function extendBack(shape, candidates, inv = shape.inv || IDENTITY) {
 // its cars one by one (not the whole train at once when its lead car goes
 // underground). This town has no tunnel: its shapes' "tunnels" are empty, and
 // nothing is hidden. Off its route, a vehicle is one car facing its bearing.
+// On a shape that lies on mapped track (one that says which way it leads:
+// shape.dir) the lead car is held with its whole length on the shape: such a
+// shape ends where the track ends, and one direction's begins there. A
+// trolley standing at the end of its line is reported at the track's end or
+// past it, and with its middle there carLayout has no room for it at the
+// start of the shape that leads out again (it would not be drawn at all) and
+// lets it hang over the last rails at the end of the one that led in. A shape
+// that says nothing (an older route file, a bus) is laid out as it was.
 export function trackCars(pos, kind, n, inv = IDENTITY, hideTunnels = false) {
   if (!pos.shape) return [{ x: pos.x, y: pos.y, bearing: pos.bearing ?? 0, sprite: pickByBearing(kind.sprites, pos.bearing ?? 0) }];
   // On the shape extended back (extendBack), when there is one: the same track
   // from the original start on, so the lead car is in the same place
   const ext = pos.shape.ext;
   const shape = ext ? ext.shape : pos.shape;
-  const cars = carLayout(shape, pos.along + (ext ? ext.offset : 0), kind, n, inv);
+  let along = pos.along + (ext ? ext.offset : 0);
+  if (pos.shape.dir !== undefined) {
+    const half = kind.length_m / 2, total = lengthM(shape), m = pxToM(shape, along);
+    const held = total > 2 * half ? Math.min(total - half, Math.max(half, m)) : total / 2;
+    if (held !== m) along = mToPx(shape, held);
+  }
+  const cars = carLayout(shape, along, kind, n, inv);
   return hideTunnels ? cars.filter((c) => !inTunnel(shape, c.along)) : cars;
 }
 

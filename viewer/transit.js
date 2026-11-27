@@ -20,11 +20,14 @@
 // while the layer is on. Vehicles appear from MIN_SCALE up, as sprites at the
 // map's own scale, drawn on a scratch canvas and then erased wherever the
 // building mask is white: a vehicle at street level under a building pixel is
-// behind that building.
+// behind that building. A train is erased as well where the mask is blue: the
+// drawn roadway of a bridge it passes under (occlusion.json "under"); a bus on
+// that bridge is not (layersOf).
 //
 // Motion: on each update a vehicle is snapped onto its route's shape and
 // glides there from where it is drawn, over the 15 s until the next update,
-// so what you see runs about one update behind SEPTA's reports. With reduced
+// so what you see runs about one update behind SEPTA's reports. A train or a
+// trolley keeps to the track of its direction (transit_core.js snap). With reduced
 // motion it stands where it was last reported and jumps on each update.
 // Nothing is drawn outside drawn ground (the lattice cells that have a frame:
 // the rail station lies outside the borough line and is in the picture).
@@ -93,10 +96,20 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
   const tiled = () => viewer.world.getItemAt(0);
 
   // --- static data ---------------------------------------------------------------
+  // A site sends the route files to be kept for an hour and the mask tiles for a day, under names that do
+  // not change when the files do. So routes.json and occlusion.json are asked of the server every time (cache
+  // "no-cache", as the live file is: where nothing changed the answer is a 304 without a body), and each
+  // carries a stamp of the files it stands for, of their own bytes (scripts/35_build_transit.py,
+  // 36_build_occlusion.py). A route's shapes and a mask tile are asked for with that stamp in the address: a
+  // browser that holds an earlier build's files asks for the new ones the first time it reads the new
+  // descriptions, and never draws with files of two builds. A description without a stamp (built before
+  // there were stamps), or with one that is no plain word, is used as ever: plain addresses.
+  const stamped = (d) => (typeof d?.stamp === "string" && /^[\w.-]{1,64}$/.test(d.stamp) ? `?v=${d.stamp}` : "");
   async function loadStatic() {
-    const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(url); return r.json(); };
+    const get = async (url, how) => { const r = await fetch(url, how); if (!r.ok) throw new Error(url); return r.json(); };
+    const fresh = { cache: "no-cache" };
     [index, sprites, occlusion] = await Promise.all([
-      get(staticBase + "routes.json"), get(`${base}transit/sprites.json`), get(overlayBase + "occlusion.json")]);
+      get(staticBase + "routes.json", fresh), get(`${base}transit/sprites.json`), get(overlayBase + "occlusion.json", fresh)]);
     inv = invert2(sprites.ground_to_px);
     // Optional: without it vehicles are simply drawn over trees
     trees = withTrees ? await fetch(overlayBase + "trees/trees.json").then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
@@ -121,7 +134,7 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
     const have = shapes.get(rid);
     if (Array.isArray(have)) return Promise.resolve(have);
     if (have) return have;
-    const p = fetch(`${staticBase}routes/${encodeURIComponent(rid)}.json`)
+    const p = fetch(`${staticBase}routes/${encodeURIComponent(rid)}.json${stamped(index)}`)
       .then((r) => (r.ok ? r.json() : { shapes: [] }))
       .then((d) => { const list = d.shapes.map((sh) => prepareShape(sh, inv)); shapes.set(rid, list); return list; })
       .catch(() => { shapes.set(rid, []); return []; });
@@ -184,13 +197,19 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
       // Trains snap farther off the track and onto any line's track; a train is
       // drawn only on track, never on a straight line (transit_core.js planMove)
       const opts = kind === "rail" ? { maxPx: RAIL_SNAP_PX, others: railShapes(), track: true } : { maxPx: MAX_SNAP_PX };
+      // A train or a trolley keeps to the track of its direction: what its report says (destination,
+      // heading) and where it has moved, remembered in `way` (transit_core.js snap). A bus keeps to
+      // none: its heading says which of its route's two directions it is first put on
+      const way = kind === "bus" ? null : v?.way || {};
+      if (way) Object.assign(opts, { way, dest, heading });
+      else opts.heading = heading;
       const prevPos = v ? onRoute(motionAt(v.motion, (now - v.t0) / GLIDE_MS), v.motion, opts.maxPx) : null;
       const snapped = list ? snap(list, x, y, prevPos, opts) : null;
       // Off-route vehicles face SEPTA's GPS heading (a compass bearing) or keep their last one
       const bearing = Number.isFinite(heading) ? heading : prevPos?.bearing ?? 0;
       const target = positionOf(snapped, x, y, bearing);
       const fields = { kind, route, rid, id, lon, lat, ts, late: Number.isFinite(late) ? late : null, dest, line: route,
-                       color: info?.color || "#555", cars: kind !== "rail" ? 1 : cars > 0 ? Math.min(cars, 8) : 4 };
+                       color: info?.color || "#555", cars: kind !== "rail" ? 1 : cars > 0 ? Math.min(cars, 8) : 4, way };
       if (!v) {
         v = { ...fields, motion: { kind: "jump", end: target }, t0: now };
         vehicles.set(key, v);
@@ -241,14 +260,59 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
       const g = c.getContext("2d", { willReadFrequently: true }); // read once on the CPU, no GPU readback
       g.drawImage(img, 0, 0);
       const d = g.getImageData(0, 0, c.width, c.height);
-      for (let i = 0; i < d.data.length; i += 4) { d.data[i + 3] = d.data[i]; d.data[i] = d.data[i + 1] = d.data[i + 2] = 0; }
+      // Blue without red = a deck over a path (see layersOf): a second picture, made for a tile that holds any
+      let deck = null;
+      for (let i = 0; i < d.data.length; i += 4) {
+        if (d.data[i + 2] > 127 && d.data[i] < 128) { deck = deck || new Uint8ClampedArray(d.data.length); deck[i + 3] = 255; }
+        d.data[i + 3] = d.data[i]; d.data[i] = d.data[i + 1] = d.data[i + 2] = 0;
+      }
       g.putImageData(d, 0, 0);
+      if (deck) {
+        c.deck = document.createElement("canvas");
+        c.deck.width = c.width; c.deck.height = c.height;
+        c.deck.getContext("2d").putImageData(new ImageData(deck, c.width, c.height), 0, 0);
+      }
       masks.set(key, c);
       if (masks.size > MASK_CACHE) masks.delete(masks.keys().next().value);
     };
     img.onerror = () => masks.set(key, "missing");
-    img.src = `${overlayBase}occlusion_files/${level}/${x}_${y}.png`;
+    img.src = `${overlayBase}occlusion_files/${level}/${x}_${y}.png${stamped(occlusion)}`;
     return null;
+  }
+
+  // --- under a bridge ---------------------------------------------------------------------
+  // A road bridge over the railway is no building: a train passes under its deck, a bus drives on it.
+  // occlusion.json "under" (scripts/36_build_occlusion.py, pixelmedia.decks) lists such places, each with
+  // the kinds of vehicle that pass under it and the box of its deck in map px; the mask tiles hold the
+  // drawn deck there in a second colour (maskTile). The frame is drawn in layers by the same steps. A deck
+  // is busy while a vehicle of its kinds has a car at it. The vehicles of the kinds a busy deck hides are
+  // then a layer of their own, ALL of them, in the order of their rows as ever (two trains side by side
+  // keep theirs, and so do a train's cars), and are drawn first: they lose what a building covers and
+  // what their decks cover. The vehicles no busy deck hides come last and lie over them: a bus on the
+  // bridge is above the train under it. No deck busy, or masks built before this (no "under"): one
+  // layer, as ever.
+  // What layers cannot do. While a train is at the bridge, a bus that overlaps a train from BEHIND, anywhere
+  // in the view, is drawn over it as well (on this map no bus or trolley route comes within 470 px of the
+  // railway). And the tiles hold one colour for all places: a deck is taken from the tiles inside its
+  // place's box and two screen px around it, so places that hide different kinds must not lie against
+  // one another (the build refuses them: pixelmedia.decks APART_PX).
+  // [[items, the decks that hide them], ...]
+  function layersOf(items) {
+    const places = (Array.isArray(occlusion.under?.places) ? occlusion.under.places : [])
+      .filter((p) => Array.isArray(p?.kinds) && Array.isArray(p.box));
+    const at = (p, it) => {
+      const s = it.sprite, x0 = it.mx - s.ax, y0 = it.my - s.ay;
+      return p.kinds.includes(it.v.kind) && x0 < p.box[2] && x0 + s.w > p.box[0] && y0 < p.box[3] && y0 + s.h > p.box[1];
+    };
+    const busy = places.filter((p) => items.some((it) => at(p, it)));
+    const layers = new Map(); // which busy decks hide a vehicle's kind ("0,2", "" for none) -> [items, those decks]
+    for (const it of items) {
+      const decks = busy.filter((p) => p.kinds.includes(it.v.kind)), key = decks.map((p) => places.indexOf(p)).join();
+      if (!layers.has(key)) layers.set(key, [[], decks]);
+      layers.get(key)[0].push(it);
+    }
+    // In one order whatever the rows are, and the vehicles no deck hides last
+    return [...layers].sort(([a], [b]) => (a === "") - (b === "") || (a < b ? -1 : 1)).map(([, layer]) => layer);
   }
 
   // --- trees ------------------------------------------------------------------------------
@@ -350,20 +414,9 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
     // Sprites, back to front (farther from the viewer = higher on screen)
     items.sort((a, b) => a.sy - b.sy);
     const g = scratch.getContext("2d");
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.globalCompositeOperation = "source-over";
-    g.clearRect(0, 0, scratch.width, scratch.height);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.imageSmoothingEnabled = scale < 1 - ZOOM_SLACK; // clearly below 1: at 1:1 a sprite's pixels stay crisp
     const treesNow = trees && scale >= TREE_MIN_SCALE;
-    for (const it of items) {
-      const { sx, sy, sprite: s } = it;
-      const c = treesNow ? treeCut(it) : null;
-      if (c) g.drawImage(c, 0, 0, s.w, s.h, sx - s.ax * scale, sy - s.ay * scale, s.w * scale, s.h * scale);
-      else g.drawImage(sheet, s.x, s.y, s.w, s.h, sx - s.ax * scale, sy - s.ay * scale, s.w * scale, s.h * scale);
-    }
-    // Erase behind buildings: the mask level closest to the screen scale (a
-    // scale a hair above a level's own still takes that level: ZOOM_SLACK)
+    // The mask level closest to the screen scale (a scale a hair above a
+    // level's own still takes that level: ZOOM_SLACK)
     const top = Math.max(...occlusion.levels);
     const drop = Math.min(occlusion.levels.length - 1, Math.max(0, Math.floor(Math.log2(1 / scale) + ZOOM_SLACK)));
     const level = top - drop;
@@ -371,18 +424,45 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
     const ix0 = Math.max(0, Math.floor(-p0.x / scale / span)), iy0 = Math.max(0, Math.floor(-p0.y / scale / span));
     const ix1 = Math.min(Math.ceil(occlusion.width / span) - 1, Math.floor((w - p0.x) / scale / span));
     const iy1 = Math.min(Math.ceil(occlusion.height / span) - 1, Math.floor((h - p0.y) / scale / span));
-    g.globalCompositeOperation = "destination-out";
-    g.imageSmoothingEnabled = scale * 2 ** drop < 1 - ZOOM_SLACK; // a level at its own size erases with hard edges
-    for (let ty = iy0; ty <= iy1; ty++) {
-      for (let tx = ix0; tx <= ix1; tx++) {
-        const m = maskTile(level, tx, ty);
-        if (!m) continue;
-        const [sx, sy] = toScreen(tx * span, ty * span);
-        g.drawImage(m, sx, sy, m.width * 2 ** drop * scale, m.height * 2 ** drop * scale);
+    // One layer, or the vehicles under a deck first and the others over them (layersOf): each is drawn
+    // on the scratch canvas, erased there and laid on the canvas, by the same steps
+    for (const [list, decks] of layersOf(items)) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = "source-over";
+      g.clearRect(0, 0, scratch.width, scratch.height);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.imageSmoothingEnabled = scale < 1 - ZOOM_SLACK; // clearly below 1: at 1:1 a sprite's pixels stay crisp
+      for (const it of list) {
+        const { sx, sy, sprite: s } = it;
+        const c = treesNow ? treeCut(it) : null;
+        if (c) g.drawImage(c, 0, 0, s.w, s.h, sx - s.ax * scale, sy - s.ay * scale, s.w * scale, s.h * scale);
+        else g.drawImage(sheet, s.x, s.y, s.w, s.h, sx - s.ax * scale, sy - s.ay * scale, s.w * scale, s.h * scale);
       }
+      // Erase behind buildings, and under the layer's decks: inside each deck's box and two screen px
+      // around it (another place's deck, where these vehicles may be on top, is not theirs)
+      g.globalCompositeOperation = "destination-out";
+      g.imageSmoothingEnabled = scale * 2 ** drop < 1 - ZOOM_SLACK; // a level at its own size erases with hard edges
+      for (let ty = iy0; ty <= iy1; ty++) {
+        for (let tx = ix0; tx <= ix1; tx++) {
+          const m = maskTile(level, tx, ty);
+          if (!m) continue;
+          const [sx, sy] = toScreen(tx * span, ty * span);
+          g.drawImage(m, sx, sy, m.width * 2 ** drop * scale, m.height * 2 ** drop * scale);
+          if (!decks.length || !m.deck) continue;
+          g.save();
+          g.beginPath();
+          for (const p of decks) {
+            const [bx, by] = toScreen(p.box[0], p.box[1]);
+            g.rect(bx - 2, by - 2, (p.box[2] - p.box[0]) * scale + 4, (p.box[3] - p.box[1]) * scale + 4);
+          }
+          g.clip();
+          g.drawImage(m.deck, sx, sy, m.width * 2 ** drop * scale, m.height * 2 ** drop * scale);
+          g.restore();
+        }
+      }
+      g.globalCompositeOperation = "source-over";
+      ctx.drawImage(scratch, 0, 0);
     }
-    g.globalCompositeOperation = "source-over";
-    ctx.drawImage(scratch, 0, 0);
   }
 
   // --- tap or click a vehicle -------------------------------------------------------------

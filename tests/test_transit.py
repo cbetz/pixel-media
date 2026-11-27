@@ -463,8 +463,10 @@ def test_build_writes_routes_cut_to_drawn_ground(town, capsys):
         assert set(s) == {"id", "pts", "tunnels"} and s["tunnels"] == []
     # The trolley runs up into the bare corner (row 0 has no frame east of x 6144): its shape ends where
     # it crosses the top of row 1 there, on the edge of drawn ground, not at the map's lon/lat box
+    # (Round VR1: every shape is moved by the datum shift before it is projected, 3.62 px right and 0.67 px
+    # down on this map: the line drawn from (2900, 3250) starts at (2904, 3251) and crosses y 1024 at x 6169)
     out_shape = np.reshape(d1["shapes"][1]["pts"], (-1, 2))
-    assert tuple(out_shape[0]) == (2900, 3250) and tuple(out_shape[-1]) == (6164, 1024)
+    assert tuple(out_shape[0]) == (2904, 3251) and tuple(out_shape[-1]) == (6169, 1024)
     for name in ("routes/D1.json", "routes/110.json", "routes/MED.json"):
         for s in json.loads(files[name])["shapes"]:
             assert all(ground.distance(Point(x, y)) == 0 for x, y in np.reshape(s["pts"], (-1, 2))), name
@@ -498,15 +500,23 @@ def test_build_moves_the_rail_shape_onto_the_mapped_track(town):
     out = root / "output" / "media" / "transit" / "v202611010"
     index = json.loads((out / "routes.json").read_text())
     assert index["rail_track"] == ["rail_overpass.json"] and "OpenStreetMap" in index["credit"]
-    [shape] = json.loads((out / "routes" / "MED.json").read_text())["shapes"]
-    line = LineString(np.reshape(shape["pts"], (-1, 2)))
-    mapped = LineString([(2400, 5300), (2720, 5030), (4020, 4130), (6500, 4005)])
-    assert max(mapped.distance(Point(p)) for p in line.coords) < 1.5       # on the track
-    assert line.distance(Point(4000, 4100)) > 20                            # not where the timetable drew it
-    assert shape["pts"][0] < shape["pts"][-2]                               # still west to east, as the shape runs
-    # The trolley is SEPTA's line as it is
+    # Round VR1: every line is moved by the datum shift before it is projected (3.62 px right, 0.67 px down on
+    # this map), and a track's corners are rounded as the track paint rounds them (the corner of 32 degrees at
+    # (4020, 4130) by up to 5.7 px). Moved so, the timetable's line leaves drawn ground for 1.6 px at the corner
+    # (4096, 4096) of the lattice: it is two parts, each on the track's stretch beside it, two shapes for one
+    shapes = json.loads((out / "routes" / "MED.json").read_text())["shapes"]
+    assert [s["id"] for s in shapes] == ["rail", "rail.1"]
+    mapped = LineString(np.asarray([(2400, 5300), (2720, 5030), (4020, 4130), (6500, 4005)]) + (3.62, 0.67))
+    for shape in shapes:
+        line = LineString(np.reshape(shape["pts"], (-1, 2)))
+        far = [p for p in line.coords if Point(p).distance(Point(4020, 4130)) > 80]  # away from the rounded corner
+        assert max(mapped.distance(Point(p)) for p in far) < 1.5               # on the track
+        assert max(mapped.distance(Point(p)) for p in line.coords) < 6         # ... and round its corner
+        assert line.distance(Point(4000, 4100)) > 20                            # not where the timetable drew it
+        assert shape["pts"][0] < shape["pts"][-2]                               # still west to east, as the shape runs
+    # The trolley is SEPTA's line, moved by the datum shift like every line (no tram way is mapped here)
     d1 = json.loads((out / "routes" / "D1.json").read_text())["shapes"]
-    assert d1[1]["pts"][:2] == [2900, 3250]
+    assert d1[1]["pts"][:2] == [2904, 3251]
 
 
 def test_build_refuses_a_cut_that_is_not_there(town):
