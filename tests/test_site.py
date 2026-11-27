@@ -799,6 +799,10 @@ IN_FOLDER = {
                                     [r"occlusion\.json: not the bytes it should have", r"occlusion\.json: carries the stamp 0123456789abcdef, and the 212 mask tiles beside it hash to [0-9a-f]{16}"]),
     "a description without its stamp": (lambda s: rewrite(s / "output" / AREA / "transit" / tv.GTFS / "routes.json", lambda d: d.pop("stamp")),
                                         [r"routes\.json: not the bytes it should have", r"routes\.json: carries no stamp of its route files"]),
+    # Round VR4: a file the stamp stands for is not there at all. It is found as missing, and the stamp says so of itself
+    "a route file taken out": (lambda s: (s / "output" / AREA / "transit" / tv.GTFS / "routes" / "D1.json").unlink(),
+                               [r"routes/D1\.json: missing",
+                                r"routes\.json: carries the stamp [0-9a-f]{16}, and the 3 route files beside it are not all there: a file was changed or put there after the build"]),
 }
 
 
@@ -876,6 +880,33 @@ def test_a_folder_whose_stamp_is_not_its_files_own_says_none_where_the_stamp_is_
     report, said = report_of(out), capsys.readouterr().out
     assert report["stamps"]["mask tiles"] is None and re.fullmatch("[0-9a-f]{16}", report["stamps"]["route files"])
     assert "212 mask tiles NONE" in said and "<b>" not in said and "<b>" not in json.dumps(report)
+
+
+def test_the_printed_line_says_how_the_files_are_asked_for_only_where_it_is_so(planted, tmp_path, capsys):
+    # Round VR4. The line ended "(each file is asked for as <file>?v=<stamp>)" also where a description
+    # carries no stamp, and the page then asks for its files by their plain names (viewer/transit.js stamped).
+    # One description without a stamp: each says its own
+    said_of = lambda out: [line for line in capsys.readouterr().out.splitlines() if line.startswith("stamps: ")]
+    rewrite(planted.transit / tv.GTFS / "routes.json", lambda d: d.pop("stamp"))
+    with pytest.raises(SystemExit, match="NOT OK: the folder was not kept"):
+        run(planted, tmp_path / "one")
+    masks = report_of(tmp_path / "one")["stamps"]["mask tiles"]
+    assert re.fullmatch("[0-9a-f]{16}", masks) and report_of(tmp_path / "one")["stamps"]["route files"] is None
+    assert said_of(tmp_path / "one") == [f"stamps: 3 route files NONE (asked for by their plain names), "
+                                         f"212 mask tiles {masks} (asked for as <file>?v=<stamp>)"]
+    # Neither carries one (the repository's files of before round VR2): no word of ?v=
+    rewrite(planted.overlay / "occlusion.json", lambda d: d.pop("stamp"))
+    with pytest.raises(SystemExit, match="NOT OK: the folder was not kept"):
+        run(planted, tmp_path / "two")
+    assert said_of(tmp_path / "two") == ["stamps: 3 route files NONE (asked for by their plain names), "
+                                         "212 mask tiles NONE (asked for by their plain names)"]
+    # A word that is no stamp of the build's is not repeated, and what the page does with it is the finding's to say
+    _add_to_json(planted.overlay / "occlusion.json", stamp="v2")
+    with pytest.raises(SystemExit, match="NOT OK: the folder was not kept"):
+        run(planted, tmp_path / "three")
+    assert said_of(tmp_path / "three") == ["stamps: 3 route files NONE (asked for by their plain names), "
+                                           "212 mask tiles NONE (no stamp of the build's: see the findings)"]
+    assert any(re.search(r"occlusion\.json: its stamp is not what the build writes", f) for f in report_of(tmp_path / "three")["findings"])
 
 
 # --- hidden data in pictures, format by format --------------------------------------------------------------

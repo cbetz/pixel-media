@@ -146,8 +146,11 @@ export function projectOnto(shape, x, y) {
 // destinations of the trips that run it). A train or a trolley is put on a shape of ITS direction and
 // stays there. A position alone cannot tell: the two tracks lie 9 px apart and a train's reported
 // position is off by more, so a standing train would hop from track to track.
-const plain = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-const words = (s) => String(s ?? "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+// A destination is a text. Anything else a live file may hand over (null, a number, true, a list, an
+// object) is an empty one, which decides nothing: it is not made into a text (an object whose toString
+// is no function cannot be, and the throw cost the page every vehicle of that answer).
+const plain = (s) => (typeof s === "string" ? s : "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const words = (s) => (typeof s === "string" ? s : "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 
 // Do a destination's words (dw, from the i-th on) spell the beginning of a name's (nw, from the j-th on)?
 // Each is the beginning of the name's next word or, after the first word, the first letters of its next
@@ -174,17 +177,22 @@ export function leadsTo(shape, dest) {
 // A railway's trains run on through the middle of the network onto other lines, and the feed names the
 // far end of the run: which far ends a day's runs have is not the timetable's list. The other direction
 // ends on the line itself, and its shapes name every station it can end at (scripts/35_build_transit.py).
-// So the build ends the list of a shape of the direction that runs on with ANYWHERE: every other place.
+// So the list of a shape of the direction that runs on HOLDS the entry ANYWHERE: every other place. It is
+// no name (leadsTo matches it with nothing), and in the sorted list the build writes it stands first.
 export const ANYWHERE = "*";
 
 // The shapes, of those that say which way they lead, on which a vehicle bound for `dest` runs: the ones
 // that name it (leadsTo); where none does and the report HAS a destination, the ones whose list says
-// ANYWHERE. A file that does not say so (an older one, the trolley's: each of its directions ends at its
-// own end) names what it names, and an empty or missing destination decides nothing, as before.
+// ANYWHERE. To have one takes four letters or digits or more, leadsTo's own measure of a name's
+// beginning: "N/A", "TBD", "0", "101", "Med" are too short to be read as a place and send no train the
+// way that runs on (the shortest stations of the rail timetable, Bala and Wawa, have four letters, and
+// so has the shortest text the feed has given). A file that does not say so (an older one, the
+// trolley's: each of its directions ends at its own end) names what it names, and a short, empty or
+// missing destination decides nothing.
 function boundFor(shapes, dest) {
   const led = shapes.filter((s) => s.dir !== undefined);
   const named = led.filter((s) => leadsTo(s, dest));
-  return named.length || !plain(dest) ? named : led.filter((s) => (s.to || []).includes(ANYWHERE));
+  return named.length || plain(dest).length < 4 ? named : led.filter((s) => (s.to || []).includes(ANYWHERE));
 }
 
 // Meters a move of (dx, dy) map px goes along a shape at `along`, forward positive
@@ -210,21 +218,27 @@ function metersAlong(shape, along, dx, dy) {
 //    one report far from its vehicle's place, ahead or behind, turns nothing round, nor does a far place
 //    given twice (the train feed gives a place again until it has a new one), nor a vehicle that was
 //    first seen at a place it was not at and stands. Kept until it moves the other way as far, or its
-//    destination changes (a trolley at the end of its line: a new errand);
-// 2. what the report says: its destination, where the shapes of one direction alone lead there (leadsTo,
+//    destination changes to or from a text that decides a direction (a trolley at the end of its line: a
+//    new errand; way.bound is the direction the last report's destination decided). A change between two
+//    texts that decide nothing is no new errand: a text that flickers, null in one report and "" in the
+//    next, undid every watch, and a train first put on the wrong track was never turned by where it ran;
+// 2. what the report says: its destination, where the shapes of one direction alone lead there (boundFor,
 //    asked of all its shapes: where it is bound does not hang on which of them is in reach); else its
 //    heading, where the shapes of one direction alone run within HEADING_DEG of it (trains often report
 //    none);
 // 3. the direction it was put on before (way.dir), so jitter does not turn it round;
 // 4. nothing: null, and the nearest shape is taken, as for a bus.
 function wayOf(way, found, all, x, y, dest, heading) {
-  if (way.dest !== dest || way.x === undefined) Object.assign(way, { dest, moved: undefined, seen: undefined, far: 0, watch: 0, x, y });
   const only = (list) => { const dirs = new Set(list.map((s) => s.dir)); return dirs.size === 1 ? [...dirs][0] : undefined; };
+  const bound = only(boundFor(all, dest));
+  if (way.x === undefined || (way.dest !== dest && (bound !== undefined || way.bound !== undefined)))
+    Object.assign(way, { moved: undefined, seen: undefined, far: 0, watch: 0, x, y });
+  Object.assign(way, { dest, bound });
   const facing = !Number.isFinite(heading) ? undefined : only(found.filter(({ s, p }) => {
     const d = Math.abs(pointAt(s, p.along).bearing - heading) % 360;
     return Math.min(d, 360 - d) <= HEADING_DEG;
   }).map(({ s }) => s));
-  const told = only(boundFor(all, dest)) ?? facing;
+  const told = bound ?? facing;
   const put = way.moved ?? told ?? way.dir; // the way it is put so far
   let seen, far = 0;
   for (const { s, p } of found) {
@@ -415,16 +429,30 @@ export function pickByBearing(sprites, bearing) {
 // smoothly, and a bus turning a corner faces between the two streets.
 // centerAlong (map px) is the lead car's middle. Returns
 // [{x, y, bearing, sprite, along}] with along the car's middle in map px.
-export function carLayout(shape, centerAlong, kind, cars, inv = shape.inv || IDENTITY) {
+// open: [at the start, at the end], where the road goes on past the shape (trackCars: a bus's shape that
+// begins or ends inside drawn ground). A truck that would stand past such an end stands on the straight
+// line the shape's first or last stretch runs on, so a car whose middle is on the shape is laid out
+// whole there, at its place. Past any other end it is as it was: no car whose rear truck lies before the
+// start (the edge of the map: it has not come in yet), and a front truck past the end stands at the end.
+export function carLayout(shape, centerAlong, kind, cars, inv = shape.inv || IDENTITY, open = null) {
   const L = kind.length_m, gap = kind.gap_m || 0;
   const [tf, tr] = kind.trucks || [0.2, 0.8];
   const out = [];
+  const total = lengthM(shape);
+  const truck = (m) => {
+    const p = pointAt(shape, mToPx(shape, m));
+    const past = !open ? 0 : m < 0 && open[0] ? m : m > total && open[1] ? m - total : 0; // meters, behind the start negative
+    if (!past) return p;
+    const [e, n] = pxToGround(inv, Math.cos(p.angle), Math.sin(p.angle)), px = past / (Math.hypot(e, n) || 1);
+    return { ...p, x: p.x + px * Math.cos(p.angle), y: p.y + px * Math.sin(p.angle) };
+  };
   const front0 = pxToM(shape, centerAlong) + L / 2;
   for (let k = 0; k < cars; k++) {
     const front = front0 - k * (L + gap);
-    if (front - L * tr < 0) break; // the rest of the train hasn't entered the map
-    const pf = pointAt(shape, mToPx(shape, front - L * tf));
-    const pr = pointAt(shape, mToPx(shape, front - L * tr));
+    // the rest of the train hasn't entered the map (behind an open start: a car whose middle is not on the shape)
+    if (front - L * tr < 0 && !(open && open[0] && front - L / 2 >= 0)) break;
+    const pf = truck(front - L * tf);
+    const pr = truck(front - L * tr);
     const dx = pf.x - pr.x, dy = pf.y - pr.y;
     const bearing = Math.hypot(dx, dy) > 1e-6 ? bearingOf(inv, dx, dy) : pf.bearing;
     out.push({ x: (pf.x + pr.x) / 2, y: (pf.y + pr.y) / 2, bearing, sprite: pickByBearing(kind.sprites, bearing),
@@ -488,7 +516,19 @@ export function extendBack(shape, candidates, inv = shape.inv || IDENTITY) {
 // past it, and with its middle there carLayout has no room for it at the
 // start of the shape that leads out again (it would not be drawn at all) and
 // lets it hang over the last rails at the end of the one that led in. A shape
-// that says nothing (an older route file, a bus) is laid out as it was.
+// that says nothing (an older route file, a bus) is laid out as it was, but
+// for this: a bus's shape that begins or ends INSIDE drawn ground. The page
+// gives a bus route's shapes the outline of drawn ground (shape.ground,
+// viewer/transit.js routeShapes; no other shape has it). A shape cut at that
+// outline begins and ends ON it: there vehicles come in and go out, car by
+// car, as ever. One that begins or ends farther in than EDGE_PX does so in a
+// street, where a bus turns round or waits (the bus that runs the trolley's
+// route ends its way in and begins its way out at one place in the town). A
+// bus that stood within its first 3 m was not drawn at all (its rear axle lay
+// before the shape's start) and at the end its front axle was pulled back to
+// the end. Rails end, a street goes on: the bus is laid out at its place, on
+// the straight line of the street (carLayout `open`).
+export const EDGE_PX = 8; // a shape cut at the outline of drawn ground ends within a px of it; a bus is 37 px long
 export function trackCars(pos, kind, n, inv = IDENTITY, hideTunnels = false) {
   if (!pos.shape) return [{ x: pos.x, y: pos.y, bearing: pos.bearing ?? 0, sprite: pickByBearing(kind.sprites, pos.bearing ?? 0) }];
   // On the shape extended back (extendBack), when there is one: the same track
@@ -501,8 +541,30 @@ export function trackCars(pos, kind, n, inv = IDENTITY, hideTunnels = false) {
     const held = total > 2 * half ? Math.min(total - half, Math.max(half, m)) : total / 2;
     if (held !== m) along = mToPx(shape, held);
   }
-  const cars = carLayout(shape, along, kind, n, inv);
+  // Which ends of a bus's shape lie inside drawn ground: the ground reaches EDGE_PX past them on every side
+  const ground = pos.shape.dir === undefined && !ext && Array.isArray(pos.shape.ground) ? pos.shape.ground : null;
+  const inside = (i) => [-EDGE_PX, 0, EDGE_PX].every((dx) => [-EDGE_PX, 0, EDGE_PX].every(
+    (dy) => pointInPolygon(ground, shape.pts[i] + dx, shape.pts[i + 1] + dy)));
+  const cars = carLayout(shape, along, kind, n, inv, ground && [inside(0), inside(shape.pts.length - 2)]);
   return hideTunnels ? cars.filter((c) => !inTunnel(shape, c.along)) : cars;
+}
+
+// A bus under a trolley route's name. Where a trolley line is cut short, buses run the rest of it and the
+// feed reports them under the trolley's route (Nov. 27, 2026: no. 3684 as "D1", the first vehicle of that
+// route ever seen on this map). Only the vehicle's number tells them apart, and routes.json says from
+// which number on a vehicle of such a route is a bus (the route's "bus": scripts/35_build_transit.py,
+// pixelmedia.transit.BUS_NUMBERS_FROM; viewer/transit.js routeOf).
+// Is `id` a vehicle's number, `from` or higher? A number is a whole number written in digits and nothing
+// else, as a text or as that number itself: "3684", "0125", 3684. Whatever else it is (none, an empty
+// text, a word, "12a", "-5", "+5", "1e3", "3684.0", " 3684", 36.5) is no bus's number, and nothing is
+// where `from` is no whole number from 0 up: the vehicle is then what its route says it is, as before.
+// Digits are compared as they stand, so a number of any length is told right.
+export function numberedFrom(id, from) {
+  if (!Number.isSafeInteger(from) || from < 0) return false;
+  const text = typeof id === "number" && !Object.is(id, -0) ? String(id) : id;
+  if (typeof text !== "string" || !/^[0-9]+$/.test(text)) return false;
+  const digits = text.replace(/^0+(?=[0-9])/, ""), least = String(from);
+  return digits.length > least.length || (digits.length === least.length && digits >= least);
 }
 
 // Trees: a tree mask pixel at map y `py` stores d, how many map px below it its

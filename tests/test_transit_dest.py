@@ -8,11 +8,13 @@ names the far end of the run, in its own short forms; which far ends a day's run
 list. A train whose destination the page could not read was put on the nearer track, facing either way, until
 it had moved: at the station, for its whole stop. Three things mend it, and each is tested here:
 
-- the build ends the list of a shape of the direction that runs on with "*" (every other place), and only
-  where it also knows every station the OTHER direction can end at from the map on: those go into that
-  direction's list (a train that ends short of the line's end is bound for one of them: "Elwyn");
+- the list of a shape of the direction that runs on HOLDS the entry "*" (every other place; no name, and
+  first in the sorted list the build writes), and only where the build also knows every station the OTHER
+  direction can end at from the map on: those go into that direction's list (a train that ends short of the
+  line's end is bound for one of them: "Elwyn");
 - the page takes a destination that no shape of the route names for the direction that says "*"; an empty
-  destination decides nothing, and a file that does not say so (an older one, the trolley's) is read as before;
+  destination, or one of fewer than four letters or digits (round VR4: "N/A", "101"; tests/test_transit_small.py),
+  decides nothing, and a file that does not say so (an older one, the trolley's) is read as before;
 - the feed's short forms: "Norristown TC" is "Norristown Transit Center" (a word that is the first letters
   of the name's next words), and a name with words after it is still that name.
 
@@ -78,6 +80,17 @@ def test_nothing_more_is_said_where_it_would_not_be_safe():
     assert part["in"] == old["in"] and part["out"] == old["out"] and "*" in part["lan_in"]["to"]
     # ... a shape of the other direction that is known to have NO station from the map on is known
     assert "*" in tr.shape_runs(TRIPS, DIRECTIONS, {**AHEAD, "out": []})["in"]["to"]
+    # EVERY shape of the other direction: a second outbound shape whose stations `ahead` does not hold, beside
+    # the one it holds. The route says what a build of round VR1 said (the page would send a train on that
+    # second shape bound for one of ITS stations inbound), and the other route says more as before; with the
+    # second shape's stations known, this route says more again
+    second = TRIPS + [_trip("MED", "out2", "1", "Wawa", "12")]
+    got, was = tr.shape_runs(second, DIRECTIONS, AHEAD), tr.shape_runs(second, DIRECTIONS)
+    assert {sid: got[sid] for sid in ("in", "out", "out2")} == {sid: was[sid] for sid in ("in", "out", "out2")}
+    assert "*" not in got["in"]["to"] and (got["out"]["to"], got["out2"]["to"]) == (["Media", "Wawa"], ["Wawa"])
+    assert "*" in got["lan_in"]["to"]
+    known = tr.shape_runs(second, DIRECTIONS, {**AHEAD, "out2": ["Wawa"]})
+    assert "*" in known["in"]["to"] and known["out"]["to"] == ["Elwyn", "Media", "Wawa"] and known["out2"]["to"] == ["Wawa"]
     # A route none of whose directions runs on: a trolley (each direction ends at its own end; its
     # directions are not called inbound and outbound), and a railway whose trains stay on the line
     d1 = [_trip("D1", "west", "0", "Media", "4102"), _trip("D1", "east", "1", "69th St Transit Center", "4102"),
@@ -94,6 +107,13 @@ def test_nothing_more_is_said_where_it_would_not_be_safe():
     odd = [{**d, "direction": "Inbound"} if d["route_id"] == "MED" else {**d, "direction": "Outbound"} for d in DIRECTIONS]
     got = tr.shape_runs(both, odd, AHEAD)
     assert "*" not in got["in"]["to"] and "*" not in got["out"]["to"] and "Elwyn" not in got["out"]["to"]
+    # Trips that say no direction beside inbound ones that run on: two groups of trips, one of which runs on,
+    # but which way the other one goes the timetable does not say. What a build of round VR1 said
+    unsaid = [{**t, "direction_id": ""} if t["shape_id"] == "out" else t for t in TRIPS]
+    got, was = tr.shape_runs(unsaid, DIRECTIONS, AHEAD), tr.shape_runs(unsaid, DIRECTIONS)
+    assert {sid: got[sid] for sid in ("in", "out")} == {sid: was[sid] for sid in ("in", "out")}
+    assert got["in"] == {"dir": "0", "to": ["Center City Philadelphia", "Doylestown", "Temple University"]}
+    assert got["out"] == {"dir": None, "to": ["Media", "Wawa"]}
     # A shape run both ways, a route with one direction, a timetable without the columns: nothing more
     mixed = tr.shape_runs(TRIPS + [_trip("MED", "in", "1", "Wawa", "8")], DIRECTIONS, AHEAD)
     assert mixed["in"]["dir"] is None and "*" not in mixed["in"]["to"] and mixed["out"]["to"] == ["Media", "Wawa"]
@@ -289,7 +309,8 @@ def test_a_destination_no_shape_names_leads_the_way_that_runs_on(js):
     assert _run(js, "return T.ANYWHERE;") == tr.ANYWHERE   # the build's word and the page's are one
     # Every train is first seen 2 px from the OUTBOUND track (7 px from the inbound one). Real texts of
     # Nov. 27 and of the recorded feeds, and the line's own stations east of the map
-    east = ["Norristown TC", "Chestnut H East", "North Wales", "Warminster", "30th St", "Airport", "West Trenton", "Secane", "Moylan-Rose Valley", "101"]
+    # (the last one is made up: four digits; three, "101", decide nothing since round VR4: tests/test_transit_small.py)
+    east = ["Norristown TC", "Chestnut H East", "North Wales", "Warminster", "30th St", "Airport", "West Trenton", "Secane", "Moylan-Rose Valley", "1015"]
     assert _run(js, "return arg.dests.map((d) => first([outS, inS], railS, 1002, d));", dests=east) == ["IN"] * len(east)
     # ... and 2 px from the INBOUND track, the stations an outbound train can end at lead outbound
     west = ["Wawa", "Media", "Elwyn", "elwyn", "Elwyn Station"]

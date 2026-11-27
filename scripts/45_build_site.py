@@ -124,9 +124,25 @@ occlusion.json each carry a stamp of the files they stand for, of the files'
 own bytes (pixelmedia.transit.stamp, written by scripts/35_build_transit.py
 and scripts/36_build_occlusion.py), the page asks the server about those two
 on every load and puts the stamp into the address of every route file and
-mask tile. A returning visitor then draws with the uploaded build's files as
-soon as the browser has the uploaded scripts (5 minutes), not an hour or a
-day later. That holds only while each stamp IS the hash of the files beside
+mask tile. A returning visitor then draws with the uploaded build's route
+files and mask tiles at the latest when the browser has the uploaded scripts
+(5 minutes), not an hour or a day later. Two things the stamps do NOT give:
+(a) The scripts carry no stamp and are kept for 5 minutes, while the two
+    descriptions are asked about on every load. So from the upload AFTER the
+    first stamped one on (the scripts before that one read no stamp), a
+    browser that was on the site in the last 5 minutes draws the NEW route
+    files and mask tiles with the scripts it still holds, until those are
+    asked again. An upload's files must therefore be readable by the scripts
+    of the upload before it, and that mix is to be tried before an upload.
+(b) The host answers any ?v= with the file it has. A page that is open while
+    an upload lands asks for what it has not shown yet under the stamp it
+    holds and is given the new file, which it draws beside the old ones and
+    which its browser keeps under the OLD stamp (a mask tile for a day, a
+    route file for an hour). After a rollback to the very build before, that
+    browser is told that neither description changed, and may draw single
+    files of the withdrawn upload for that long. This is why the mask tiles'
+    lifetime stays a day and is not made a year.
+And all of it holds only while each stamp IS the hash of the files beside
 it: the check finds a description without a stamp, with one that is not what
 the build writes, and with one its files do not hash to (a file changed or
 copied in after the build: a stale stamp would keep the upload before in
@@ -1310,10 +1326,21 @@ def main(argv=None):
         print(f"  ... and {len(result['findings']) - 40} more (all of them in the report)")
     for line in p["left_out"]:
         print(f"  left out: {line}")
-    # The stamps the page puts into the addresses of the route files and of the mask tiles (THE STAMPS)
-    print("stamps: " + ", ".join(f"{note['files']} {what} {note['stamp'] or 'NONE'}"
-                                 for what, note in result["looked_at"]["stamps"].items())
-          + " (each file is asked for as <file>?v=<stamp>)")
+    # The stamps the page puts into the addresses of the route files and of the mask tiles (THE STAMPS). How
+    # the files are asked for is said only where it is so: under the stamp where a description carries one;
+    # by their plain names where it carries none (stamps() has found that); and where it carries a word that
+    # is no stamp of the build's, the finding says what the page does with it
+    noted = result["looked_at"]["stamps"]
+    if all(note["stamp"] for note in noted.values()):
+        print("stamps: " + ", ".join(f"{note['files']} {what} {note['stamp']}" for what, note in noted.items())
+              + " (each file is asked for as <file>?v=<stamp>)")
+    else:
+        bare = {note["description"] for note in noted.values()
+                if any(found.startswith(f"{note['description']}: carries no stamp") for found in result["findings"])}
+        how = lambda note: (f"{note['stamp']} (asked for as <file>?v=<stamp>)" if note["stamp"]
+                            else "NONE (asked for by their plain names)" if note["description"] in bare
+                            else "NONE (no stamp of the build's: see the findings)")
+        print("stamps: " + ", ".join(f"{note['files']} {what} {how(note)}" for what, note in noted.items()))
     for name in elsewhere:
         print(f"  NOT THE REPOSITORY'S: {name} was taken from {taken[name]}: a trial, not the site to publish")
     print(f"report: {report_path}")

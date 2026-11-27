@@ -1,6 +1,10 @@
 """Build the static files for the live transit layer (viewer/transit.js).
 
-Input:  data/raw/septa_gtfs_<release>.zip (scripts/04r_fetch_transit.py),
+Input:  data/raw/septa_gtfs_<release>.zip (scripts/04r_fetch_transit.py): of
+        both timetables the routes, trips, shapes and directions; of the
+        railways' also the stations and the stop times (stops.txt,
+        stop_times.txt, 2.9 MB; the bus timetable's stop times, 134 MB, the
+        trolley's among them, are never opened),
         output/media/tiles/<version>/map.json (the lon/lat -> pixel fit, and
         the areas whose frames are the drawn ground),
         data/raw/<area>_rail_overpass.json (OpenStreetMap's railway and tram
@@ -13,7 +17,8 @@ Output: output/media/transit/<release>/
                                it isn't drawn); "stamp": of the route files
           routes/<route>.json  that route's shapes in map px, cut to drawn
                                ground; a rail or trolley shape also says
-                               which way it leads ("dir", "to")
+                               which way it leads ("dir", "to"; "to" may
+                               hold the entry "*", see below)
 
 SEPTA draws its rail shapes loosely (the Media/Wawa shape runs up to 60 px
 beside the drawn rails), so a rail shape takes the line of OpenStreetMap's
@@ -22,6 +27,20 @@ tram line (pixelmedia.transit.Tracks): each direction the track it uses, by
 the ways' tags (railway:preferred_direction) or, where they say nothing, the
 one to its right. --no-tracks leaves both as the timetable draws them. Bus
 shapes are SEPTA's as they are.
+
+Which way a shape leads. "dir" is the direction of the trips that run a rail
+or trolley shape, "to" the sorted list of where they are bound: the trips'
+headsigns and, for a railway, the far ends its trains run on to on other
+lines (pixelmedia.transit.shape_runs). The feed names far ends that no
+timetable lists, so where ONE direction of a railway runs on, the "to" of
+its shapes holds the entry "*" (pixelmedia.transit.ANYWHERE: every other
+place; no name, and first in the sorted list), and the shapes of the other
+direction also name the stations a train can still end at from the map on.
+Those are read from the railways' stops.txt and stop_times.txt
+(pixelmedia.transit.stops_ahead); without them nothing more is said. The
+page takes a destination that no shape of the route names for the direction
+that says "*" (viewer/transit_core.js boundFor). The trolley's shapes name
+what its headsigns name.
 
 Every shape is moved by the datum shift of the map's areas before it is
 projected (config "wgs84_to_nad83_m": the timetable and OpenStreetMap are
@@ -164,6 +183,11 @@ def main(argv=None):
                 # TrainView calls the line "Media/Wawa"; GTFS calls it "Media/Wawa Line"
                 rail_lines[routes[rid]["name"].removesuffix(" Line")] = rid
             print(f"  {rid:>8} {kind:8} {len(pieces)} shapes")
+    # A trolley route whose buses run under its name: how the page tells them, and whose shapes they run
+    for rid, entry in routes.items():
+        entry.update(tr.bus_under(rid, {r: e["kind"] for r, e in routes.items()}))
+        if "bus" in entry:
+            print(f"  {rid:>8} a vehicle numbered {entry['bus']['from']} or higher is a bus of {entry['bus']['route']}")
 
     index = {"gtfs_release": args.release, "gtfs_sha256": hashlib.sha256(gtfs.read_bytes()).hexdigest(),
              "map_version": meta["version"], "routes": routes, "rail_lines": rail_lines, "city": city,

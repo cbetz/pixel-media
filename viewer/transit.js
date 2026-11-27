@@ -34,7 +34,7 @@
 
 import { lonLatToPx } from "./projection.js";
 import {
-  describe, extendBack, hiddenByTree, invert2, MAX_SNAP_PX, motionAt, onRoute, planMove, pointInPolygon, positionOf,
+  describe, extendBack, hiddenByTree, invert2, MAX_SNAP_PX, motionAt, numberedFrom, onRoute, planMove, pointInPolygon, positionOf,
   prepareShape, RAIL_SNAP_PX, snap, statusText, trackCars,
 } from "./transit_core.js";
 
@@ -102,8 +102,17 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
   // carries a stamp of the files it stands for, of their own bytes (scripts/35_build_transit.py,
   // 36_build_occlusion.py). A route's shapes and a mask tile are asked for with that stamp in the address: a
   // browser that holds an earlier build's files asks for the new ones the first time it reads the new
-  // descriptions, and never draws with files of two builds. A description without a stamp (built before
-  // there were stamps), or with one that is no plain word, is used as ever: plain addresses.
+  // descriptions. Two things the stamps do not give (scripts/45_build_site.py, THE STAMPS, says more):
+  // - these scripts are kept for 5 minutes and the descriptions are asked every time, so a browser that was
+  //   on the site in the last 5 minutes draws an upload's NEW route files and mask tiles with the scripts
+  //   of the upload BEFORE, until it asks for the scripts again: an upload's files must be readable by the
+  //   scripts of the upload before it;
+  // - a page that is open while an upload lands asks for what it has not shown yet under the stamp it
+  //   holds and is given the new file, which it draws beside the old ones and which its browser keeps
+  //   under the OLD stamp (a mask tile for a day, a route file for an hour). After a rollback to the very
+  //   build before, such a browser may draw single files of the withdrawn upload for that long.
+  // A description without a stamp (built before there were stamps), or with one that is no plain word, is
+  // used as ever: plain addresses.
   const stamped = (d) => (typeof d?.stamp === "string" && /^[\w.-]{1,64}$/.test(d.stamp) ? `?v=${d.stamp}` : "");
   async function loadStatic() {
     const get = async (url, how) => { const r = await fetch(url, how); if (!r.ok) throw new Error(url); return r.json(); };
@@ -134,9 +143,12 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
     const have = shapes.get(rid);
     if (Array.isArray(have)) return Promise.resolve(have);
     if (have) return have;
+    // A bus route's shapes are told the outline of drawn ground: where one begins or ends inside it, a bus
+    // that stands there is drawn at its place (transit_core.js trackCars)
+    const ground = routeInfo(rid)?.kind === "bus" ? { ground: index.city } : null;
     const p = fetch(`${staticBase}routes/${encodeURIComponent(rid)}.json${stamped(index)}`)
       .then((r) => (r.ok ? r.json() : { shapes: [] }))
-      .then((d) => { const list = d.shapes.map((sh) => prepareShape(sh, inv)); shapes.set(rid, list); return list; })
+      .then((d) => { const list = d.shapes.map((sh) => Object.assign(prepareShape(sh, inv), ground)); shapes.set(rid, list); return list; })
       .catch(() => { shapes.set(rid, []); return []; });
     shapes.set(rid, p);
     return p;
@@ -154,7 +166,7 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
       if (data.fetched !== lastFetched) {
         // Load the shapes of every route in this update first (a few KB in
         // all, once), so vehicles are on their routes from their first frame
-        const rids = new Set(data.vehicles.filter(Array.isArray).map(([src, route]) => (src === "rr" ? railLine(route) : route)));
+        const rids = new Set(data.vehicles.filter(Array.isArray).map(([src, route, id]) => routeOf(src, route, id)));
         await Promise.all([...rids].filter((r) => r && routeInfo(r) && !shapesNow(r)).map(routeShapes));
         apply(data);
       }
@@ -168,6 +180,22 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
   // only: one that every object answers to ("constructor") is no route
   const routeInfo = (rid) => (typeof rid === "string" && Object.hasOwn(index.routes, rid) ? index.routes[rid] : undefined);
   const railLine = (name) => (typeof name === "string" && Object.hasOwn(index.rail_lines, name) ? index.rail_lines[name] : undefined);
+  // The route a record is drawn by: a train's line, a bus's or a trolley's route as the feed names it. But a
+  // BUS that runs a trolley's route is reported under the trolley's name (Nov. 27, 2026: the trolleys turned
+  // back 4 km east of the map and bus no. 3684 came in as "D1"; the page drew a trolley, on the rails where
+  // the street is the same and across the blocks where the bus left it). routes.json says of such a trolley
+  // route from which number on a vehicle is a bus and which bus route it runs (its "bus": {route, from},
+  // scripts/35_build_transit.py; the number: transit_core.js numberedFrom). That bus is drawn by the bus
+  // route: its file, its kind, so the bus's sprite and a bus's rules, and a tap says a bus of the route the
+  // feed names. Where the file says no such thing (an older one, a map without such a route), or names
+  // what is no bus route of its own, every vehicle is its feed's route's, as ever. A bus route whose file
+  // cannot be read or holds no shape leaves the bus a bus: at its reported place, facing its heading, as a
+  // bus of any route without shapes is; it is not laid on the trolley's rails by a trolley's rules.
+  const routeOf = (src, route, id) => {
+    if (src === "rr") return railLine(route);
+    const info = routeInfo(route), bus = info?.kind === "trolley" ? info.bus : null;
+    return bus && routeInfo(bus.route)?.kind === "bus" && numberedFrom(id, bus.from) ? bus.route : route;
+  };
 
   function apply(data) {
     lastFetched = data.fetched;
@@ -179,7 +207,7 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
       if (!Array.isArray(record)) continue;
       const [src, route, id, lon, lat, heading, late, dest, ts, cars] = record;
       if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
-      const rid = src === "rr" ? railLine(route) : route;
+      const rid = routeOf(src, route, id);
       const info = routeInfo(rid);
       const kind = src === "rr" ? "rail" : info?.kind === "trolley" ? "trolley" : "bus";
       const [x, y] = lonLatToPx(meta.fit, lon, lat);

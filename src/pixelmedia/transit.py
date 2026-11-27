@@ -32,7 +32,11 @@ updates, from SEPTA's static GTFS:
   projected (datum_shift), as the paint moves the tracks it draws;
 - which way a shape leads: "dir" and "to" of a rail or trolley shape, from
   the timetable's trips (shape_runs), so the viewer can put a vehicle on the
-  shape of its direction by what its report says (transit_core.js snap);
+  shape of its direction by what its report says (transit_core.js snap).
+  Where one direction of a railway runs on onto other lines, the "to" of
+  its shapes holds the entry "*" (ANYWHERE: every other place), and the
+  shapes of the other direction name the stations a train can still end at
+  from the map on (stops_ahead);
 - which stretches of a rail or trolley shape are in a tunnel, where a map
   has any (OSM tunnel ways, matched by railway type and direction). Media
   has none: no railway way inside the map carries a tunnel tag, so the build
@@ -41,7 +45,10 @@ updates, from SEPTA's static GTFS:
 The original project also placed Market-Frankford El trains from the
 timetable (SEPTA publishes no live El positions). That line ends about
 12 km to the east of this map, so the timetable half is gone, and with it
-the only reader of stop_times.txt (134 MB unpacked).
+the only reader of the bus timetable's stop_times.txt (134 MB unpacked, the
+trolley's stop times among them): that table is never opened. The railways'
+stop_times.txt (2.9 MB) IS read, with their stops.txt, by stops_ahead: the
+stations a train can still be bound for once it is on the map.
 
 Distances along shapes are in map image pixels (the same units the viewer
 draws in). Vehicles sit at ground level (h = 0): elevated track (rail
@@ -142,6 +149,33 @@ def route_kind(route_id: str, route_type: str) -> str | None:
     if route_type in ("3", "11"):  # 11: trackless trolley (59, 66, 75), drawn as a bus
         return "bus"
     return None
+
+
+# A bus under a trolley route's name. Where a trolley line is cut short, buses run the rest of it, and the
+# live feed reports them under the trolley's route: on Nov. 27, 2026 the trolleys of route D1 turned back
+# 4 km east of this map and bus no. 3684 came through the town as "D1". Only its number tells such a bus
+# from a trolley. The cars of SEPTA's two lines of this kind (D1 and D2, long known as Routes 101 and 102)
+# are numbered 100 to 128, its buses carry four digits: SEPTA's own list of all vehicles, read twice on
+# Nov. 27, 2026, had the trolleys 101, 108, 109, 111, 115, 116, 118 and 125 on the two lines and the buses
+# 3064 to 3728 on the routes of this map. So a vehicle of such a route numbered this or higher is a bus
+# (viewer/transit_core.js numberedFrom).
+BUS_NUMBERS_FROM = 1000
+
+
+def bus_under(route_id: str, kinds: dict) -> dict:
+    """What routes.json says in the entry of a trolley route whose buses run under its name: "bus", the
+    bus route they run and the number from which a vehicle is one, and "bus_about". The timetable has
+    that bus route by the trolley route's name with "_BUS" after it (D1_BUS, "Route 101 Bus"; the live
+    feed never used the name). `kinds`: route id -> kind, of the routes that got a file. {} for every
+    other route: its entry is as it was."""
+    bus = route_id + "_BUS"
+    if kinds.get(route_id) != "trolley" or kinds.get(bus) != "bus":
+        return {}
+    return {"bus": {"route": bus, "from": BUS_NUMBERS_FROM},
+            "bus_about": "A vehicle the live feed reports on this route is a bus, not a trolley, when its number is "
+                         "\"from\" or higher (a whole number written in digits; SEPTA numbers the cars of its lines of "
+                         "this kind 100 to 128 and its buses with four digits, seen Nov. 27, 2026). The page draws it "
+                         "as a bus, on the shapes of \"route\": the bus route the timetable has for this line."}
 
 
 def shapes_by_id(rows) -> dict:
