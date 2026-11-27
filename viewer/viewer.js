@@ -192,6 +192,21 @@ async function show(found) {
   viewer.canvas.setAttribute("role", "application");
   const named = typeof meta.label === "string" && meta.label ? meta.label : "Media Borough, Pennsylvania";
   viewer.canvas.setAttribute("aria-label", `Map of ${named}. Arrow keys or dragging pan; plus and minus, or the buttons, zoom.`);
+  // OpenSeadragon answers to more keys than those. Four are taken from it:
+  // f mirrors the map and r turns it a quarter turn (R the other way), and
+  // nothing on this page turns it back or says how; j and k page through a
+  // sequence of images, and with the one map shown here k closes it for good
+  // ("The map's tiles could not be loaded."). A visitor who typed while the
+  // map had the keyboard did that to the town. The library has no setting
+  // that takes single keys from it, and it knows these by keyCode (by
+  // charCode where an event has no keyCode), so that is what is read here:
+  // by event.key the two would disagree on a keyboard whose F key types
+  // another letter. Left as they were: the arrows and W A S D (pan; up and
+  // down with Shift zoom), + and - (zoom) and 0 (the whole map).
+  viewer.addHandler("canvas-key", (e) => {
+    const key = e.originalEvent.keyCode || e.originalEvent.charCode;
+    if ([70, 74, 75, 82].includes(key)) e.preventDefaultAction = true;
+  });
   viewer.addHandler("open-failed", () => {
     status.textContent = "The map's tiles could not be loaded.";
   });
@@ -245,6 +260,12 @@ async function show(found) {
     const vp = viewer.viewport;
     vp.zoomTo(base0().imageToViewportZoom(z), null, immediately);
     vp.panTo(base0().imageToViewportCoordinates(x, y), immediately);
+    // A link may ask for a zoom far beyond the page's limits (z up to 64, or
+    // 0.001) or for a place off the picture: it showed one flat colour, or no
+    // map at all. It is taken to the nearest view the page allows, as the
+    // wheel and a drag are held to it. A view inside the limits is not
+    // touched and opens exactly as asked.
+    vp.applyConstraints(immediately);
   }
   function startView() {
     if (!fit || !inBounds(fit, START_VIEW.lon, START_VIEW.lat)) return null;
@@ -256,7 +277,7 @@ async function show(found) {
     if (start) goTo(start, true);
     updateSmoothing();
   });
-  viewer.addHandler("animation-finish", () => {
+  function writeHash() {
     const vp = viewer.viewport;
     if (!base0()) return;
     const c = base0().viewportToImageCoordinates(vp.getCenter());
@@ -264,7 +285,8 @@ async function show(found) {
     try {
       history.replaceState(null, "", `#x=${Math.round(c.x)}&y=${Math.round(c.y)}&z=${z.toFixed(3)}`);
     } catch { /* a page that may not rewrite its address still works */ }
-  });
+  }
+  viewer.addHandler("animation-finish", writeHash);
   // A link pasted into a tab that already shows the map changes only the hash
   // (replaceState above doesn't fire this). The link is read from the event,
   // not from the address: when an animation ends between the paste and this
@@ -276,12 +298,24 @@ async function show(found) {
       hash = new URL(ev.newURL).hash;
     } catch { /* an event without an address: the page's own will do */ }
     const to = base0() && readHash(hash);
-    if (to) goTo(to, reduceMotion);
+    if (!to) return;
+    goTo(to, reduceMotion);
+    // The address says where the link has taken the view, not what was
+    // pasted. Where the map moves, that is written once it has arrived
+    // (above); but a link taken to a limit may end exactly where the view
+    // already is, and then nothing moves and no animation ends.
+    writeHash();
   });
 
   // --- controls -------------------------------------------------------------------
-  document.getElementById("zoom-in").onclick = () => viewer.viewport.zoomBy(1.6);
-  document.getElementById("zoom-out").onclick = () => viewer.viewport.zoomBy(1 / 1.6);
+  // The buttons stop where the wheel and the keys stop: at the whole map, a
+  // little smaller than the window, and at maxZoomPixelRatio. The library
+  // keeps its limits only where it is asked to after a step, as its own
+  // controls ask; unasked, + went on to one flat colour and - until the map
+  // was gone.
+  const zoomBy = (factor) => viewer.viewport.zoomBy(factor).applyConstraints();
+  document.getElementById("zoom-in").onclick = () => zoomBy(1.6);
+  document.getElementById("zoom-out").onclick = () => zoomBy(1 / 1.6);
   document.getElementById("home").onclick = () => viewer.viewport.goHome();
 
   // --- address search ---------------------------------------------------------------
