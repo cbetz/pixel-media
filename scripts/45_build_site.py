@@ -1,9 +1,11 @@
 """Put together the folder that is uploaded as the site, and check it.
 
-    PM_AREA=media_borough .venv/bin/python scripts/45_build_site.py --version v1 \
-        --site-url https://<the site's address> --out <a folder OUTSIDE the repository> \
+    PM_AREA=media_borough .venv/bin/python scripts/45_build_site.py --version v1
+        --site-url https://<the site's address> --out <a folder OUTSIDE the repository>
         [--root <where output/ lies>] [--index | --no-index]
     ... --check <an assembled folder>      # only the check, on a folder made earlier with the same options
+
+(One command, shown here on three lines.)
 
 Nothing is uploaded, and no account is touched: this writes one folder on
 this machine, checks it, and prints what a person would run next.
@@ -18,13 +20,39 @@ keeps the repository's layout, viewer/ and output/ side by side:
     output/<map>/transit/        route shapes of the timetable release the pages name, and the sprites
     _worker.js, _routes.json     the host's function for the two live addresses, and the list of
                                  addresses it runs for (worker/site-live.js, worker/site-routes.json)
-    _headers, _redirects         cache lifetimes; "/" leads to /viewer/
-    index.html, 404.html, robots.txt, LICENSE.txt
+    _headers, _redirects         cache lifetimes, and whether robots may index; "/" leads to /viewer/
+    index.html, 404.html, robots.txt, LICENSE.txt, favicon.ico
 
 and NOTHING ELSE: no other cut, no preview, no file under output/live/ (the
 function answers those two addresses, and a file there would be served in its
 place), no hidden file, nothing else of the project. The folder is put
 together from that list, never by copying a folder as it lies.
+
+Two files at the root are copies of files of viewer/. LICENSE.txt is
+viewer/LICENSE.txt with the paths it names written as they are seen from the
+root (viewer/vendor/... where the copy beside the pages says vendor/...) and
+nothing else changed: each text names its files from where it lies.
+favicon.ico is the icon cut from the published version, the bytes
+viewer/favicon.ico of the assembled folder has (never the repository's
+placeholder): a browser that shows a file of the site that is no page, the
+licence text or a JSON file, asks the root for /favicon.ico, and without one
+it is given the 404 page.
+
+ROBOTS (--index or --no-index; --no-index is the default). robots.txt is the
+same with both: robots may fetch every page and file, and are asked to leave
+the two live addresses alone, which cost a function request each. What the
+setting decides is one header in _headers:
+
+    --no-index   every static answer says "X-Robots-Tag: noindex": robots may read the pages, so a link
+                 preview can show its card, and are told not to list them in an index.
+    --index      no such header on the site's own address: the site may be indexed. (Where the site has
+                 a name of its own, the project's pages.dev name still says noindex, so that one address
+                 is indexed and not two.)
+
+robots.txt does not say "Disallow: /" beside the header, as it did at first: a
+robot that obeys that line fetches no page, so it never reads the header that
+keeps the page out of its index, and a link-preview robot that obeys it has
+no card to show.
 
 WHAT IS REFUSED, before anything is written: a version that is not the one the
 pages open by default; a map with a note, or a preview; a version that is not
@@ -92,9 +120,10 @@ frozen manifest); the host's limits; no e-mail-like string, no home or other
 local path, no word of the project's authors line, no session link in any
 text file; no hidden data in a picture (see hidden_data); none of the words
 the page tests forbid in the pages; every address the pages can ask for is a
-file of the folder or one of the two live addresses. If anything is found the
-folder is removed, so that nothing that looks ready is left behind, and the
-report says what was found.
+file of the folder or one of the two live addresses; every path a licence
+text names is a file of the folder, seen from where that text lies. If
+anything is found the folder is removed, so that nothing that looks ready is
+left behind, and the report says what was found.
 
 The site's own address (--site-url) is the one place where a word of the
 authors line may stand: the owner chooses the address, and the pages' tags
@@ -141,12 +170,22 @@ SITE_IMAGES = ("og-image.jpg", "favicon.ico", "apple-touch-icon.png")
 PAGES = ("index.html", "about.html")
 # The host's function and its routes file: (file in worker/, name in the site)
 HOST_FUNCTION = (("site-live.js", "_worker.js"), ("site-routes.json", "_routes.json"))
+# The two licence texts of a site: the copy beside the pages, and the one at the root (root_licence)
+LICENCE_TEXTS = ("viewer/LICENSE.txt", "LICENSE.txt")
+# A path a licence text names: pieces of a path that end as a file of a site does (so "and/or" is
+# none), with ./ or ../ in front or not, and not a part of an address on another host
+LICENCE_PATH = re.compile(r"(?<![\w./@-])(?:\.{1,2}/)*(?:[\w-][\w.-]*/)*[\w-][\w.-]*"
+                          r"\.(?:html|js|css|json|txt|md|xml|svg|dzi|webp|png|jpe?g|ico|gif)(?![\w-])")
 
 # The host's limits for a site on the free plan (the module docstring names the pages)
 MAX_FILES = 20_000
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_HEADER_RULES, MAX_HEADER_LINE = 100, 2_000
 MAX_ROUTE_RULES, MAX_ROUTE_CHARS = 100, 100
+
+# In front of every command of the upload tool that this script prints: the tool's own setting, with
+# which it sends the host no usage reports (next_steps quotes the host's page)
+NO_USAGE_REPORTS = "WRANGLER_SEND_METRICS=false"
 
 YEAR = "public, max-age=31536000, immutable"
 SHORT = "public, max-age=300"
@@ -443,10 +482,13 @@ def plan(version, site_url, *, root, viewer, worker, index=False):
                                                  images.SOCIAL_SIZE).encode()
     files["_headers"] = headers_file(area, version, site, index).encode()
     files["_redirects"] = REDIRECTS.encode()
-    files["robots.txt"] = robots_file(index, facts["live"]).encode()
+    files["robots.txt"] = robots_file(facts["live"]).encode()
     files["index.html"] = front_door(site).encode()
     files["404.html"] = NOT_FOUND.encode()
-    files["LICENSE.txt"] = viewer / "LICENSE.txt"
+    # ... and, at the root, a copy of two files of viewer/ (the module docstring says why): the licence
+    # text with its paths written for the root, and the icon that was cut above, never the placeholder
+    files["LICENSE.txt"] = root_licence(licence).encode()
+    files["favicon.ico"] = files["viewer/favicon.ico"]
     return {"site": site, "version": version, "area": area, "index": index, "facts": facts, "meta": meta, "mask": mask,
             "routes": ids, "stamp": stamp, "files": files, "left_out": left_out, "frozen": str(frozen),
             "tree_sha256": tree, "frozen_counts": counts, "root": root, "viewer": viewer, "worker": worker}
@@ -461,6 +503,14 @@ def licence_notice():
     end = next(i for i, line in enumerate(lines) if line.strip() == "SOFTWARE.")
     return {"copyright": next(line for line in lines if line.startswith("Copyright (c)")),
             "permission": "\n".join(lines[start:end + 1])}
+
+
+def root_licence(text):
+    """viewer/LICENSE.txt as it is put at the site's root: the same text with every path it names
+    (LICENCE_PATH) written as it is seen from the root, one folder above the copy beside the
+    pages, and nothing else changed. (The check holds both texts to the folder: every path either
+    names is a file of it, seen from where that text lies.)"""
+    return LICENCE_PATH.sub(lambda m: posixpath.normpath(posixpath.join("viewer", m.group(0))), text)
 
 
 # --- the files made here ----------------------------------------------------------------------------
@@ -501,9 +551,11 @@ def html_text(text):
 
 def headers_file(area, version, site, index):
     """_headers: the cache lifetimes of the module docstring, one Cache-Control rule a path, and
-    whether robots may index. Not indexed (the default): every answer says so. Indexed: only the
-    host's own name for the project says so, where the site has a name of its own, so that one
-    address is indexed and not two."""
+    whether robots may index (the module docstring: ROBOTS). Not indexed (the default): every
+    static answer says "X-Robots-Tag: noindex", and that header alone says it: robots.txt lets
+    robots fetch the pages, or they would never read it. Indexed: only the host's own name for
+    the project says noindex, where the site has a name of its own, so that one address is
+    indexed and not two."""
     base = f"/output/{area}"
     rules = [
         (f"{base}/tiles/{version}/map_files/*", [f"Cache-Control: {YEAR}"]),
@@ -524,12 +576,15 @@ def headers_file(area, version, site, index):
     return "\n".join(lines) + "\n"
 
 
-def robots_file(index, live):
-    """robots.txt. By default robots are asked to stay out altogether; --index lets them in, all
-    but the two live addresses, which cost a function request each."""
-    if not index:
-        return "User-agent: *\nDisallow: /\n"
-    return "User-agent: *\nAllow: /\n" + "".join(f"Disallow: {path}\n" for path in live)
+def robots_file(live):
+    """robots.txt, the same with and without --index: robots may fetch every page and file (whether
+    they may index them is said by a header: headers_file), and are asked to leave the live
+    addresses alone, so that no robot uses up the function's requests of a day.
+
+    Disallow lines only, with no "Allow: /" in front of them: what is not disallowed is allowed,
+    and a robot that takes the first rule that fits an address, where the standard takes the
+    longest, would stop at such a line and fetch the live addresses too."""
+    return "User-agent: *\n" + "".join(f"Disallow: {path}\n" for path in live)
 
 
 def front_door(site):
@@ -983,6 +1038,16 @@ def check(folder, p):
     findings += [f"{path}: {who} asks for it, and it is neither a file of the folder nor a live address" for who, path in unanswered]
     notes["addresses"] = {"the pages can ask for": len({path for _, path in asked}), "of them live": len(live),
                           "unanswered": len(unanswered)}
+
+    # 8. every path a licence text names is a file of the folder, seen from where that text lies: the
+    #    copy at the root names the same files as the copy beside the pages, by other paths
+    named = {}
+    for rel in LICENCE_TEXTS:
+        if rel in sizes:
+            named[rel] = LICENCE_PATH.findall((folder / rel).read_text(errors="replace"))
+            findings += [f"{rel}: names {name}, which is no file of the folder seen from where that text lies"
+                         for name in named[rel] if posixpath.normpath(posixpath.join(posixpath.dirname(rel), name)) not in sizes]
+    notes["licence texts"] = {"paths they name": named}
     return {"findings": findings, "looked_at": notes}
 
 
@@ -1020,31 +1085,49 @@ def next_steps(out, p):
     upload page above. The project's name is public either way, and "CF-Worker is added to all
     Worker subrequests sent via fetch(). It is set to the name of the zone which owns the Worker"
     (which name that is for a project of this kind the page does not say):
-    https://developers.cloudflare.com/fundamentals/reference/http-headers/"""
+    https://developers.cloudflare.com/fundamentals/reference/http-headers/
+
+    WRANGLER_SEND_METRICS=false stands in front of every command of the upload tool that is
+    printed (NO_USAGE_REPORTS), so that the tool sends the host no usage reports of its own. The
+    host's page on the tool's environment variables, read Nov. 26, 2026, in its Markdown form:
+    "`WRANGLER_SEND_METRICS` `boolean` optional", "Options for this are `true` and `false`.
+    Defaults to `true`. Controls whether Wrangler can send anonymous usage data to Cloudflare for
+    this project."; and of a value given to one command: "Inline the values in your Wrangler
+    command. For example, `WRANGLER_LOG="debug" npx wrangler deploy` will set the value of
+    `WRANGLER_LOG` to `"debug"` for this execution of the command."
+    https://developers.cloudflare.com/workers/wrangler/system-environment-variables/
+    The page's first way, a .env file in the folder the tool is run in, is not used: this script
+    refuses to make a site folder beside one. What the variable does not cover: npx fetching the
+    tool itself, and the error reports the same page describes, which the tool asks about each
+    time (WRANGLER_SEND_ERROR_REPORTS)."""
     host = p["site"].removeprefix("https://")
     own_name = not host.endswith(".pages.dev")
     project = "<PROJECT>" if own_name else host.removesuffix(".pages.dev")
+    tool = f"{NO_USAGE_REPORTS} npx wrangler"
     lines = [
         "NEXT, by a person who is logged in to the right account (this script uploaded nothing):",
         f"  cd {out.parent}",
-        f"  npx wrangler pages project create {project} --production-branch main        # once",
+        f"  {tool} pages project create {project} --production-branch main        # once",
     ] + ([
         "  (<PROJECT>: a name that names the map and no person or account. It is public: it is in the project's",
         "   pages.dev address, and the host adds a header of its own to every request the function makes to SEPTA",
         "   and the weather service, with a name of the site, which may be this one.)",
     ] if own_name else []) + [
-        f"  npx wrangler pages deploy {out.name} --project-name {project} --branch main --no-bundle",
+        f"  {tool} pages deploy {out.name} --project-name {project} --branch main --no-bundle",
         "  (--no-bundle: the function goes up byte for byte as it was tested. Another --branch name gives an",
         "   address of its own, <branch>." + project + ".pages.dev, for a first look; it is public to whoever has it.)",
+        f"  ({NO_USAGE_REPORTS} in front of a command is the upload tool's own setting: with it the tool sends the",
+        "   host no usage reports of its own for that command, which it does when nothing says otherwise.)",
         "  If the tool says it is not logged in, stop: do not take up any offer it prints to go on without a login.",
         "WHAT IS UP STAYS UP: every upload keeps an address of its own, <hash>." + project + ".pages.dev, which is public",
         "  to whoever has it until that upload is deleted (the host keeps the 100 most recent), and the project's own",
         "  pages.dev address stays reachable beside a subdomain. Uploading a mended folder does NOT take an earlier",
         "  upload down. To take one down, once a mended one is up (the latest upload of a branch cannot be deleted):",
-        f"  npx wrangler pages deployment list --project-name {project}",
-        f"  npx wrangler pages deployment delete <DEPLOYMENT_ID> --project-name {project}",
+        f"  {tool} pages deployment list --project-name {project}",
+        f"  {tool} pages deployment delete <DEPLOYMENT_ID> --project-name {project}",
         "BY HAND, the owner:",
-        "  1. Log in, in the owner's own terminal: npx wrangler login, then npx wrangler whoami, and read which account it is.",
+        f"  1. Log in, in the owner's own terminal: {tool} login, then",
+        f"     {tool} whoami, and read which account it is.",
     ]
     if own_name:
         lines += [
@@ -1053,12 +1136,31 @@ def next_steps(out, p):
             "     address as the dashboard shows it (the project's name, or the name and a few more characters",
             "     where the name was taken). In that order: a CNAME without step 2 answers with an error.",
         ]
-    lines += [
-        "  Before every upload: this script with --check " + str(out) + " (the same options), which must say OK.",
-        "  Robots: " + ("the site may be indexed (--index)." if p["index"] else
-                        "the site asks not to be indexed (robots.txt and a header on every answer); --index lifts that."),
+    lines += ["  Before every upload: this script with --check " + str(out) + " (the same options), which must say OK."]
+    return lines + robots_said(p["index"], host)
+
+
+def robots_said(index, host):
+    """What the assembled folder tells robots, as lines to print: what the setting it was made with
+    does, what the other one would do, and what is the same with both (the module docstring: ROBOTS)."""
+    both = "With both, robots.txt asks robots to leave"
+    live = "the two live addresses alone, which cost a function request each."
+    if not index:
+        return [
+            "  Robots, as assembled (--no-index, the default): robots may fetch the pages, so that a link preview can show its",
+            '    card, and every static answer says "X-Robots-Tag: noindex", which tells them not to list the pages in an index.',
+            f"  With --index that header is left out and the site may be indexed. {both}",
+            f"    {live}",
+        ]
+    own = ("" if host.endswith(".pages.dev") else
+           " (The project's own pages.dev name still says noindex, so that one address is indexed and not two.)")
+    return [
+        f"  Robots, as assembled (--index): robots may fetch the pages, and no answer of {host} says noindex: the site",
+        f"    may be indexed.{own}",
+        '  With --no-index, the default, every static answer says "X-Robots-Tag: noindex" instead: robots may still read',
+        f"    the pages and are told not to list them in an index. {both}",
+        f"    {live}",
     ]
-    return lines
 
 
 def main(argv=None):
@@ -1069,7 +1171,8 @@ def main(argv=None):
     ap.add_argument("--check", type=Path, metavar="FOLDER", help="check a folder assembled earlier instead of making one")
     ap.add_argument("--root", type=Path, default=REPO_ROOT, help="the folder that holds output/; default: the repository")
     ap.add_argument("--index", action=argparse.BooleanOptionalAction, default=False,
-                    help="let robots index the site (default: --no-index)")
+                    help="leave out the noindex header, so that the site may be indexed (default: --no-index: robots "
+                         "may read the pages, and a header on every static answer tells them not to index them)")
     ap.add_argument("--viewer", type=Path, default=REPO_ROOT / "viewer", help="the pages' folder (tests and trials)")
     ap.add_argument("--worker", type=Path, default=REPO_ROOT / "worker", help="the folder of the host's function (tests and trials)")
     args = ap.parse_args(argv)

@@ -25,6 +25,7 @@ import struct
 import time
 import tomllib
 import urllib.parse
+import urllib.robotparser
 import zlib
 from types import SimpleNamespace
 
@@ -59,6 +60,10 @@ LIVE = ["/output/live/vehicles.json", "/output/live/weather.json"]
 FUNCTION = "export default { async fetch(request, env) { return env.ASSETS.fetch(request); } };\n"
 ROUTES = json.dumps({"version": 1, "include": LIVE, "exclude": []}) + "\n"
 CUTS_LINE = re.compile(r"^const TRANSIT_CUTS = new Map\(\[.*\]\);$", re.M)
+# robots.txt, the same with and without --index: the two live addresses are closed to robots, and nothing else
+ROBOTS_TXT = "User-agent: *\nDisallow: /output/live/vehicles.json\nDisallow: /output/live/weather.json\n"
+# What stands in front of every command of the upload tool that the script prints
+QUIET = "WRANGLER_SEND_METRICS=false npx wrangler "
 
 
 def freeze_now(root, version=VERSION):
@@ -86,7 +91,11 @@ def make_project(folder):
     tiles = root / "output" / AREA / "tiles" / VERSION
     # The test map is cut by libvips directly, which leaves its own note of the run; the tile builder removes it
     (tiles / "map_files" / "vips-properties.xml").unlink()
+    # The viewer tests' helper makes a building mask for the cut it is given: here the one finished cut, by
+    # its name (the helper takes one name, as it always did, or a list of names)
     tv.write_layers(root, VERSION)
+    assert (root / "output" / AREA / "overlays" / VERSION / "occlusion.json").is_file(), \
+        "tests/test_viewer.py write_layers(root, cuts) wrote no building mask for the cut it was given"
     freeze_now(root)
     shutil.copytree(VIEWER, folder / "viewer")
     js = folder / "viewer" / "viewer.js"
@@ -160,7 +169,8 @@ def test_the_site_is_the_fixed_list_and_nothing_else(assembled, project):
     transit = [f"output/{AREA}/transit/{f}" for f in ["sprites.json", "sprites.png", f"{tv.GTFS}/routes.json"]
                + [f"{tv.GTFS}/routes/{r}.json" for r in tv.ROUTES]]
     viewer = [f"viewer/{f}" for f in build.VIEWER_FILES + build.SITE_IMAGES]
-    host = ["_headers", "_redirects", "_routes.json", "_worker.js", "index.html", "404.html", "robots.txt", "LICENSE.txt"]
+    host = ["_headers", "_redirects", "_routes.json", "_worker.js", "index.html", "404.html", "robots.txt", "LICENSE.txt",
+            "favicon.ico"]
     assert files_in(out) == sorted(tiles + masks + transit + viewer + host) == report["files"]
     assert len(tiles) == 228 and len(masks) == 213 and meta["width"] == vs.WIDTH
     # Never: a live file (the project has one), a hidden file, a link, a folder that holds no file of the list
@@ -171,11 +181,14 @@ def test_the_site_is_the_fixed_list_and_nothing_else(assembled, project):
     # Copies are the sources byte for byte, the function among them; the tiles hash to the frozen manifest
     # by the freeze tool's own method, in the copy
     for rel, source in [("_worker.js", project.worker / "site-live.js"), ("_routes.json", project.worker / "site-routes.json"),
-                        ("LICENSE.txt", project.viewer / "LICENSE.txt"), ("viewer/LICENSE.txt", project.viewer / "LICENSE.txt"),
+                        ("viewer/LICENSE.txt", project.viewer / "LICENSE.txt"),
                         ("viewer/viewer.js", project.viewer / "viewer.js"),
                         (f"output/{AREA}/tiles/{VERSION}/map.json", project.tiles / "map.json"),
                         (f"output/{AREA}/transit/sprites.png", project.transit / "sprites.png")]:
         assert (out / rel).read_bytes() == source.read_bytes(), rel
+    # (The licence text at the root is that copy with its paths written for the root, not its bytes:
+    # test_each_licence_text_names_files_of_the_folder_seen_from_where_it_lies)
+    assert (out / "LICENSE.txt").read_bytes() != (project.viewer / "LICENSE.txt").read_bytes()
     manifest = json.loads((project.root / "output" / AREA / f"FROZEN_{VERSION}.json").read_text())
     assert freeze.tree_digest(out / "output" / AREA / "tiles" / VERSION)[0] == manifest["tree_sha256"]
     assert report["looked_at"]["tiles"]["tree_sha256 of the copy"] == manifest["tree_sha256"]
@@ -201,6 +214,99 @@ def test_the_fixed_list_is_the_viewer_folder():
     assert there == sorted(build.VIEWER_FILES + build.SITE_IMAGES)
     assert len(set(build.VIEWER_FILES)) == len(build.VIEWER_FILES) and not set(build.VIEWER_FILES) & set(build.SITE_IMAGES)
     assert set(images.NAMES) == set(build.SITE_IMAGES)
+
+
+def named_paths(text):
+    """The paths a licence text names, by a reading of this file's own (not the script's pattern): every
+    word, the brackets around it and a colon, comma or full stop after it taken off, that ends as a file
+    of a site does and is no address on another host."""
+    words = [w.strip("()[]<>\"'`").rstrip(":;,.") for w in text.split()]
+    return [w for w in words if re.search(r"\.(?:html|js|css|json|txt|md|xml|svg|dzi|webp|png|jpe?g|ico|gif)$", w) and "://" not in w]
+
+
+def test_each_licence_text_names_files_of_the_folder_seen_from_where_it_lies(assembled, project):
+    # The licence text is served twice: beside the pages (the about page links it) and at the root. Its last
+    # lines name the vendored viewer library and that library's licence by path. The copy at the root was a
+    # byte copy, whose paths are right only beside /viewer/LICENSE.txt; it now names the files from the root
+    out = assembled.out
+    served, root = (out / "viewer" / "LICENSE.txt").read_text(), (out / "LICENSE.txt").read_text()
+    files = set(files_in(out))
+    assert served == (project.viewer / "LICENSE.txt").read_text() == (VIEWER / "LICENSE.txt").read_text()
+    assert named_paths(served) == ["vendor/openseadragon.min.js", "vendor/LICENSE-openseadragon.txt"]
+    assert named_paths(root) == ["viewer/vendor/openseadragon.min.js", "viewer/vendor/LICENSE-openseadragon.txt"]
+    for lies_in, text in (("viewer/", served), ("", root)):
+        for name in named_paths(text):
+            assert lies_in + name in files, f"{lies_in}LICENSE.txt names {name}"
+    # Nothing else is changed: line for line the same text, but for the one line that names the paths, and
+    # that line is the other copy's with viewer/ in front of each path
+    pairs = list(zip(served.splitlines(keepends=True), root.splitlines(keepends=True), strict=True))
+    changed = [(a, b) for a, b in pairs if a != b]
+    assert len(changed) == 1 and named_paths(changed[0][0]) == named_paths(served)
+    assert root.replace("viewer/vendor/", "vendor/") == served and root.count("viewer/vendor/") == 2
+    # Both carry what the licence asks to be included in all copies, word for word
+    notice = build.licence_notice()
+    for text in (served, root):
+        assert notice["copyright"] in text and notice["permission"] in text
+    # The check read both, and its report says which paths it found in each
+    assert assembled.report["looked_at"]["licence texts"] == {"paths they name": {
+        "viewer/LICENSE.txt": named_paths(served), "LICENSE.txt": named_paths(root)}}
+
+
+def test_a_licence_text_that_names_a_file_the_folder_lacks_is_found_in_both_copies(planted, tmp_path):
+    # A line more in the licence text, naming a file that is not on the list of what a site is given and one
+    # that would lie above viewer/: the check finds each in the copy beside the pages and, by its path from
+    # the root, in the copy at the root; words with a slash or a full stop that are no path are let through
+    f = planted.viewer / "LICENSE.txt"
+    f.write_text(f.read_text() + "- vendor/helpers.js: more code and/or data, v1.2, e.g. under its own licence (../NOTICE.txt),\n"
+                                 "  see https://example.org/licences/helpers.txt\n")
+    out = tmp_path / "site"
+    with pytest.raises(SystemExit, match="NOT OK: the folder was not kept"):
+        run(planted, out)
+    assert not out.exists()
+    assert [x for x in report_of(out)["findings"] if "LICENSE.txt" in x] == [
+        "viewer/LICENSE.txt: names vendor/helpers.js, which is no file of the folder seen from where that text lies",
+        "viewer/LICENSE.txt: names ../NOTICE.txt, which is no file of the folder seen from where that text lies",
+        "LICENSE.txt: names viewer/vendor/helpers.js, which is no file of the folder seen from where that text lies",
+        "LICENSE.txt: names NOTICE.txt, which is no file of the folder seen from where that text lies",
+    ]
+
+
+def words_with_a_slash_that_are_no_known_path(text):
+    """The words of a licence text that hold a slash and that neither the script's pattern (LICENCE_PATH) nor
+    this file's own reading (named_paths) takes for a path, addresses on other hosts left out."""
+    words = [w.strip("()[]<>\"'`").rstrip(":;,.") for w in text.split()]
+    known = set(build.LICENCE_PATH.findall(text)) & set(named_paths(text))
+    return [w for w in words if "/" in w and "://" not in w and w not in known]
+
+
+def test_every_word_of_the_licence_text_with_a_slash_is_a_path_the_script_knows():
+    # A path in a licence text is told by its ending (LICENCE_PATH, and named_paths above). A line that named
+    # a file without one of those endings (vendor/NOTICE, vendor/somelib/LICENSE: the usual names of a vendored
+    # library's own licence), or one written from the root with a slash in front, would be neither rewritten
+    # for the copy at the root nor held to the folder, and the check would say nothing. So the repository's
+    # own text is held here: but for "and/or", every word of it with a slash is a path that both readings
+    # find. The line that names a file in another way fails here on the day it is written: then teach
+    # LICENCE_PATH and named_paths that name, or write the path with a file's ending
+    text = (VIEWER / "LICENSE.txt").read_text()
+    assert words_with_a_slash_that_are_no_known_path(text) == ["and/or"]
+    assert build.LICENCE_PATH.findall(text) == named_paths(text) == ["vendor/openseadragon.min.js", "vendor/LICENSE-openseadragon.txt"]
+    # ... and this reading does see such a line (it is the one a reviewer assembled a site with, unseen)
+    more = text + "- vendor/NOTICE: a notice (vendor/somelib/LICENSE, and /viewer/vendor/COPYING.TXT)\n"
+    assert words_with_a_slash_that_are_no_known_path(more) == ["and/or", "vendor/NOTICE", "vendor/somelib/LICENSE", "/viewer/vendor/COPYING.TXT"]
+    assert build.LICENCE_PATH.findall(more) == build.LICENCE_PATH.findall(text), "which is why the check alone would not"
+
+
+def test_the_root_has_the_sites_own_icon(assembled, project):
+    # A browser that shows a file of the site that is no page (the licence text, a JSON file) asks the root for
+    # /favicon.ico, and was given the 404 page. The file there is the icon cut from the published version: the
+    # bytes viewer/favicon.ico of the ASSEMBLED folder has, never the placeholder the repository keeps in viewer/
+    out = assembled.out
+    icon = (out / "favicon.ico").read_bytes()
+    assert icon == (out / "viewer" / "favicon.ico").read_bytes() == images.images(project.tiles)["favicon.ico"]
+    assert icon != (VIEWER / "favicon.ico").read_bytes() and icon != (project.viewer / "favicon.ico").read_bytes()
+    assert "favicon.ico" in assembled.report["files"] and build.hidden_data(icon) == []
+    with Image.open(out / "favicon.ico") as ico:
+        assert ico.format == "ICO" and ico.info["sizes"] == {(16, 16), (32, 32), (48, 48)}
 
 
 def test_what_the_project_has_and_no_page_asks_for_is_left_out_and_named(planted, tmp_path):
@@ -633,6 +739,16 @@ IN_FOLDER = {
                                                         [r"_headers: the rule for /output/media/tiles/v2/\* applies to no file of the folder"]),
     "a file that is neither text nor a picture": (lambda s: (s / "viewer" / "notes.pdf").write_bytes(b"%PDF-1.4 notes"),
                                                   [r"viewer/notes\.pdf: neither a text file nor a picture this check can read", r"viewer/notes\.pdf: not on the list of the site's files"]),
+    "the repository's placeholder as the icon at the root": (lambda s: shutil.copyfile(VIEWER / "favicon.ico", s / "favicon.ico"),
+                                                           [r"^favicon\.ico: not the bytes it should have \(what this script writes differs\)"]),
+    "no icon at the root": (lambda s: (s / "favicon.ico").unlink(), [r"^favicon\.ico: missing"]),
+    "the licence text at the root as a byte copy of the one beside the pages": (
+        lambda s: shutil.copyfile(s / "viewer" / "LICENSE.txt", s / "LICENSE.txt"),
+        [r"^LICENSE\.txt: not the bytes it should have \(what this script writes differs\)",
+         r"^LICENSE\.txt: names vendor/openseadragon\.min\.js, which is no file of the folder seen from where that text lies",
+         r"^LICENSE\.txt: names vendor/LICENSE-openseadragon\.txt, which is no file of the folder seen from where that text lies"]),
+    "a robots.txt that asks every robot to stay out": (lambda s: (s / "robots.txt").write_text("User-agent: *\nDisallow: /\n"),
+                                                       [r"^robots\.txt: not the bytes it should have \(what this script writes differs\)"]),
 }
 
 
@@ -658,6 +774,10 @@ def test_the_check_alone_passes_the_folder_the_script_made(assembled, site_copy)
     with pytest.raises(SystemExit, match="NOT OK"):
         run(assembled.project, site_copy, check=True, site="https://other.example.org")
     assert sorted(f.split(":")[0] for f in report_of(site_copy)["findings"]) == ["index.html", "viewer/about.html", "viewer/index.html"]
+    # ... nor is it the folder --index makes: robots.txt is the same with both settings, the header is not
+    with pytest.raises(SystemExit, match="NOT OK"):
+        run(assembled.project, site_copy, check=True, extra=["--index"])
+    assert report_of(site_copy)["findings"] == ["_headers: not the bytes it should have (what this script writes differs)"]
 
 
 # --- hidden data in pictures, format by format --------------------------------------------------------------
@@ -740,7 +860,8 @@ def test_hidden_data_is_found_in_each_kind_of_picture():
 def test_every_picture_of_an_assembled_site_is_read_and_carries_pixels_only(assembled):
     out = assembled.out
     pictures = [p for p in out.rglob("*") if p.suffix in {".webp", ".png", ".jpg", ".ico"}]
-    assert len(pictures) == assembled.report["looked_at"]["pictures"]["checked"] == 226 + 212 + 1 + 3
+    # 226 tiles, 212 mask tiles, the sprite sheet, the three site images, and the icon once more at the root
+    assert len(pictures) == assembled.report["looked_at"]["pictures"]["checked"] == 226 + 212 + 1 + 3 + 1
     for p in pictures:
         assert build.hidden_data(p.read_bytes()) == [], p
         with Image.open(p) as im:                       # and by the image library's own reading
@@ -821,9 +942,11 @@ def test_the_hosts_files(assembled, project, tmp_path):
     assert rules[f"/output/{AREA}/overlays/{VERSION}/occlusion.json"] == ["Cache-Control: public, max-age=300"]
     assert rules[f"/output/{AREA}/transit/*"] == ["Cache-Control: public, max-age=3600"]
     assert rules["/viewer/*"] == ["Cache-Control: public, max-age=300"]
-    # Not indexed unless told: every answer says so, and robots are asked to stay out
+    # Not indexed unless told: every static answer says so, in a header, and that header alone says it.
+    # Robots may fetch the pages (a robot that is asked to stay out never reads the header), all but the
+    # two live addresses (test_what_robots_are_told_with_each_setting reads the file as a robot does)
     assert rules["/*"] == ["Referrer-Policy: no-referrer", "X-Robots-Tag: noindex"] and len(rules) == 8
-    assert (out / "robots.txt").read_text() == "User-agent: *\nDisallow: /\n"
+    assert (out / "robots.txt").read_text() == ROBOTS_TXT
     # No rule for the two live addresses (the function sets its own headers; a rule would do nothing), and
     # no path is given a lifetime twice: what each file of the folder would be sent with
     assert not [r for r in rules if "/live" in r]
@@ -834,7 +957,8 @@ def test_the_hosts_files(assembled, project, tmp_path):
         sent.setdefault(values[0] if values else None, []).append(rel)
     assert all("/map_files/" in f for f in sent[year[0]]) and len(sent[year[0]]) == 226
     assert all("/occlusion_files/" in f for f in sent[day[0]]) and len(sent[day[0]]) == 212
-    assert sorted(sent[None]) == ["404.html", "LICENSE.txt", "_headers", "_redirects", "_routes.json", "_worker.js", "index.html", "robots.txt"]
+    assert sorted(sent[None]) == ["404.html", "LICENSE.txt", "_headers", "_redirects", "_routes.json", "_worker.js", "favicon.ico",
+                                  "index.html", "robots.txt"]
     # The front door: the host's redirect rule, the same in a page for a server that reads no such rule; an
     # address that is no file gets a page of its own, which the host sends with status 404
     assert (out / "_redirects").read_text() == "/ /viewer/ 302\n/viewer /viewer/ 302\n"
@@ -847,14 +971,17 @@ def test_the_hosts_files(assembled, project, tmp_path):
     assert json.loads((out / "_routes.json").read_text()) == {"version": 1, "include": LIVE, "exclude": []}
     assert (out / "_worker.js").read_text() == FUNCTION
 
-    # --index: robots may come in, all but the two live addresses; only the host's own name for the project
-    # still says noindex, so that one address is indexed and not two
+    # --index: the noindex header is left out; only the host's own name for the project still says noindex,
+    # so that one address is indexed and not two. robots.txt is the same file as without --index: the two
+    # folders differ in _headers and in nothing else
     indexed = tmp_path / "indexed"
     report = run(project, indexed, extra=["--index"])
     assert report["ok"] and report["indexed"] is True
     rules = dict(build.header_rules((indexed / "_headers").read_text()))
     assert rules["/*"] == ["Referrer-Policy: no-referrer"] and rules["https://:project.pages.dev/*"] == ["X-Robots-Tag: noindex"]
-    assert (indexed / "robots.txt").read_text() == "User-agent: *\nAllow: /\nDisallow: /output/live/vehicles.json\nDisallow: /output/live/weather.json\n"
+    assert (indexed / "robots.txt").read_text() == ROBOTS_TXT
+    assert files_in(indexed) == files_in(out)
+    assert [name for name in files_in(out) if (out / name).read_bytes() != (indexed / name).read_bytes()] == ["_headers"]
     assert build.rule_matches("https://:project.pages.dev/*", "https://media-map.pages.dev", "/viewer/")
     assert not build.rule_matches("https://:project.pages.dev/*", SITE, "/viewer/")
     assert not build.rule_matches("https://:project.pages.dev/*", "https://abc123.media-map.pages.dev", "/viewer/")
@@ -868,14 +995,84 @@ def test_the_hosts_files(assembled, project, tmp_path):
     assert (again / "_headers").read_bytes() == (out / "_headers").read_bytes()
 
 
+def may_fetch(robots, path):
+    """Whether a robot that obeys this robots.txt may fetch `path`, by the two readings in use: the first
+    rule that fits (Python's own urllib.robotparser reads a file so) and the longest rule that fits (the
+    standard, RFC 9309; of two equally long, the Allow). The two must agree, or the file would mean one
+    thing to some robots and another to others."""
+    lines = [tuple(part.strip() for part in line.split(":", 1)) for line in robots.splitlines()
+             if line.strip() and not line.startswith("#")]
+    # One group, for every robot, of plain prefixes: this reading knows no wildcard and no second group
+    assert lines[0] == ("User-agent", "*") and {kind for kind, _ in lines[1:]} <= {"Allow", "Disallow"}, lines
+    assert not [prefix for _, prefix in lines[1:] if "*" in prefix or "$" in prefix or not prefix.startswith("/")], lines
+    fits = [(len(prefix), kind == "Allow") for kind, prefix in lines[1:] if path.startswith(prefix)]
+    longest = max(fits)[1] if fits else True
+    by_order = urllib.robotparser.RobotFileParser()
+    by_order.parse(robots.splitlines())
+    assert by_order.can_fetch("AnyRobot/1.0", path) is longest, \
+        f"robots that take the first rule that fits and robots that take the longest disagree about {path}"
+    return longest
+
+
+@pytest.mark.parametrize("index", [False, True], ids=["--no-index", "--index"])
+def test_what_robots_are_told_with_each_setting(assembled, project, tmp_path, index):
+    # With both settings robots may FETCH every page and file of the site. A robot that is asked to stay
+    # out fetches no page, so it never reads the header that keeps the page out of its index, and a
+    # link-preview robot that stays out has no card to show. Only the two live addresses are closed to
+    # them, with a query or without: each costs a function request, and a day's requests are the visitors'
+    out = assembled.out
+    if index:
+        out = tmp_path / "indexed"
+        assert run(project, out, extra=["--index"])["indexed"] is True
+    else:
+        assert assembled.report["indexed"] is False
+    robots = (out / "robots.txt").read_text()
+    answered = ["/", "/viewer/", "/viewer/about"] + ["/" + name for name in files_in(out)]
+    assert len(answered) > 450 and [path for path in answered if not may_fetch(robots, path)] == []
+    for path in LIVE:
+        assert not may_fetch(robots, path) and not may_fetch(robots, path + "?again=1"), path
+    assert may_fetch(robots, "/no/such/address") and may_fetch(robots, "/output/")            # no function runs for these
+    # Whether they may INDEX is the header's to say, and robots.txt says nothing of it: every static answer
+    # carries it, or none does
+    rules = build.header_rules((out / "_headers").read_text())
+
+    def told(site, path):
+        return [h for pattern, hs in rules if build.rule_matches(pattern, site, path) for h in hs if h.lower().startswith("x-robots-tag")]
+
+    if index:
+        assert [path for path in answered if told(SITE, path)] == []
+        # ... though under the host's own name for the project every answer still says noindex: one address
+        # is indexed, not two
+        assert [path for path in answered if told("https://media-map.pages.dev", path) != ["X-Robots-Tag: noindex"]] == []
+    else:
+        assert [path for path in answered if told(SITE, path) != ["X-Robots-Tag: noindex"]] == []
+    # The page a link preview is made from may be fetched and carries the card's tags
+    assert may_fetch(robots, "/viewer/") and may_fetch(robots, "/viewer/og-image.jpg")
+    assert f'<meta property="og:image" content="{SITE}/viewer/og-image.jpg">' in (out / "viewer" / "index.html").read_text()
+
+
 def test_what_is_printed_next_is_the_hosts_upload_command_and_the_owners_part(project, tmp_path, capsys):
     out = tmp_path / "site"
     run(project, out)
     said = capsys.readouterr().out
     assert said.startswith("OK: 4") and f"-> {out}" in said and f"report: {out}.check.json" in said
     assert f"  cd {out.parent}\n" in said
-    assert "npx wrangler pages project create <PROJECT> --production-branch main" in said
-    assert "npx wrangler pages deploy site --project-name <PROJECT> --branch main --no-bundle" in said
+    assert f"  {QUIET}pages project create <PROJECT> --production-branch main        # once\n" in said
+    assert f"  {QUIET}pages deploy site --project-name <PROJECT> --branch main --no-bundle\n" in said
+    # Every command of the upload tool is printed with the tool's own setting in front of it, with which it
+    # sends the host no usage reports: six commands, each once, and a line that says what the setting is
+    commands = re.findall(r"npx wrangler ((?:pages )?(?:project |deployment )?\w+)", said)
+    assert sorted(commands) == ["login", "pages deploy", "pages deployment delete", "pages deployment list",
+                                "pages project create", "whoami"]
+    assert said.count("npx wrangler") == said.count(QUIET) == 6 and QUIET == build.NO_USAGE_REPORTS + " npx wrangler "
+    assert ("  (WRANGLER_SEND_METRICS=false in front of a command is the upload tool's own setting: with it the tool sends the\n"
+            "   host no usage reports of its own for that command") in said
+    # ... as the host's own page has it, which the script quotes with the page's address and the day it was read
+    quoted = " ".join(build.next_steps.__doc__.split())
+    for part in ("`WRANGLER_SEND_METRICS` `boolean` optional", "Options for this are `true` and `false`. Defaults to `true`. "
+                 "Controls whether Wrangler can send anonymous usage data to Cloudflare for this project.",
+                 "https://developers.cloudflare.com/workers/wrangler/system-environment-variables/", "read Nov. 26, 2026"):
+        assert part in quoted, part
     for part in ("this script uploaded nothing", "npx wrangler login", "npx wrangler whoami", "Custom domains > Set up a domain: map.example.org",
                  "a CNAME record for map.example.org that points to the project's pages.dev\n     address as the dashboard shows it",
                  "do not take up any offer it prints to go on without a login", f"--check {out}"):
@@ -885,8 +1082,8 @@ def test_what_is_printed_next_is_the_hosts_upload_command_and_the_owners_part(pr
     # What is up stays up: an upload has an address of its own until it is deleted, so a mended folder does
     # not take an earlier upload down; the host's two commands that do are printed
     for part in ("WHAT IS UP STAYS UP", "<hash>.<PROJECT>.pages.dev", "Uploading a mended folder does NOT take an earlier\n  upload down",
-                 "the latest upload of a branch cannot be deleted", "  npx wrangler pages deployment list --project-name <PROJECT>\n",
-                 "  npx wrangler pages deployment delete <DEPLOYMENT_ID> --project-name <PROJECT>\n",
+                 "the latest upload of a branch cannot be deleted", f"  {QUIET}pages deployment list --project-name <PROJECT>\n",
+                 f"  {QUIET}pages deployment delete <DEPLOYMENT_ID> --project-name <PROJECT>\n",
                  "the project's own\n  pages.dev address stays reachable beside a subdomain"):
         assert part in said, part
     # The project's name is the owner's to choose, and is public: one that names the map and no person
@@ -894,11 +1091,30 @@ def test_what_is_printed_next_is_the_hosts_upload_command_and_the_owners_part(pr
     # A site put together from other folders than the repository's says so, folder by folder
     for name, folder in (("output", project.root / "output"), ("viewer", project.viewer), ("function", project.worker)):
         assert f"  NOT THE REPOSITORY'S: {name} was taken from {folder}: a trial, not the site to publish\n" in said
+    # What the robots setting does is said in plain words: the one the folder was made with, then the other,
+    # then what both have in common
+    assert ("  Robots, as assembled (--no-index, the default): robots may fetch the pages, so that a link preview can show its\n"
+            '    card, and every static answer says "X-Robots-Tag: noindex", which tells them not to list the pages in an index.\n'
+            "  With --index that header is left out and the site may be indexed. With both, robots.txt asks robots to leave\n"
+            "    the two live addresses alone, which cost a function request each.\n") in said
+    assert "ROBOTS (--index or --no-index; --no-index is the default)" in build.__doc__      # and what --help shows says it too
     # Where the site's address is the host's own name for the project, there is no domain to set up
     run(project, tmp_path / "plain", site="https://media-map.pages.dev")
     said = capsys.readouterr().out
-    assert "npx wrangler pages deploy plain --project-name media-map --branch main --no-bundle" in said and "CNAME" not in said
-    assert "npx wrangler pages deployment delete <DEPLOYMENT_ID> --project-name media-map\n" in said and "<PROJECT>" not in said
+    assert f"  {QUIET}pages deploy plain --project-name media-map --branch main --no-bundle\n" in said and "CNAME" not in said
+    assert f"  {QUIET}pages deployment delete <DEPLOYMENT_ID> --project-name media-map\n" in said and "<PROJECT>" not in said
+    assert said.count("npx wrangler") == said.count(QUIET) == 6
+    # With --index the same lines say so: of the site's own name, and of the host's name for the project
+    run(project, tmp_path / "indexed", extra=["--index"])
+    said = capsys.readouterr().out
+    assert ("  Robots, as assembled (--index): robots may fetch the pages, and no answer of map.example.org says noindex: the site\n"
+            "    may be indexed. (The project's own pages.dev name still says noindex, so that one address is indexed and not two.)\n"
+            '  With --no-index, the default, every static answer says "X-Robots-Tag: noindex" instead: robots may still read\n'
+            "    the pages and are told not to list them in an index. With both, robots.txt asks robots to leave\n"
+            "    the two live addresses alone, which cost a function request each.\n") in said
+    run(project, tmp_path / "plain_indexed", site="https://media-map.pages.dev", extra=["--index"])
+    said = capsys.readouterr().out
+    assert "no answer of media-map.pages.dev says noindex: the site\n    may be indexed.\n" in said and "still says noindex" not in said
 
 
 def test_the_word_lists_are_the_page_tests_own():
@@ -1089,6 +1305,14 @@ def test_the_assembled_site_in_a_browser_asks_only_for_what_the_check_counted(as
         page.wait_for_url(f"{base}/viewer/LICENSE.txt")
         assert "Permission is hereby granted, free of charge" in page.locator("body").inner_text()
         assert page.request.get(f"{base}/no/such/address").status == 404
+        # A browser that shows a file that is no page, as the licence text just now, asks the root for an
+        # icon by itself: there is one, the site's own; and what the licence text at the root names is
+        # answered from there, as what the one beside the pages names is answered from beside it
+        icon = page.request.get(f"{base}/favicon.ico")
+        assert icon.status == 200 and icon.body() == (out / "viewer" / "favicon.ico").read_bytes()
+        for at in (f"{base}/", f"{base}/viewer/"):
+            named = named_paths(page.request.get(f"{at}LICENSE.txt").text())
+            assert len(named) == 2 and [page.request.get(at + name).status for name in named] == [200, 200], at
         ctx.close()
         browser.close()
     host = urllib.parse.urlparse(base).netloc
