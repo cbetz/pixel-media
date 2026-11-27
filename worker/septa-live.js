@@ -1,8 +1,24 @@
-// NOT DEPLOYED for Pixel Media: this map is not published, and on this machine
-// scripts/38_live_feed.py does the asking. The file is the original project's
-// (Pixel Philly's) published feed, kept with this map's box so that the two
-// normalize() functions can be held to the same answers by the tests, and so
-// that a published feed, if there is ever one, starts from tested code.
+// THIS FILE IS NOT WHAT PIXEL MEDIA RUNS, on a site or on one's own machine.
+// It is the original project's (Pixel Philly's) published feed, a Worker on a
+// cron that writes into a bucket, kept here with this map's box for two uses:
+//
+// - worker/site-live.js is made from it. worker/make_site_live.py takes the
+//   lines below from "const TRANSITVIEW" to the one before "async function
+//   pollWeather" (the addresses, the box, the constants, normalize(),
+//   weatherKind(), weatherThunder(), weatherRecord() and the small functions
+//   they use) and puts them, unchanged, where the mark stands in
+//   worker/site-live.template.js. It writes the result to worker/site-live.js
+//   and leaves the template as it is. worker/site-live.js is a site's
+//   on-demand function: it answers the site's two live files when a page asks
+//   for them, with no cron and no bucket. After a change to those lines, run
+//   worker/make_site_live.py again: tests/test_site_live.py fails while
+//   worker/site-live.js is not what it would write. This comment and the
+//   cron's part at the end are not copied.
+// - The tests hold its normalize(), weatherKind() and weatherRecord() to the
+//   same answers as scripts/38_live_feed.py, which does the asking on one's
+//   own machine.
+//
+// What follows describes this file as the original project runs it.
 //
 // The live transit feed as a Cloudflare Worker on a one-minute cron.
 //
@@ -37,8 +53,9 @@
 // shows the temperature in a small pixel badge. A
 // weather failure never touches vehicles.json.
 //
-// Setup, if it is ever deployed (Cloudflare dashboard, no build step): an R2
-// bucket binding named BUCKET -> the bucket that hosts the map. Trigger: cron "* * * * *".
+// Setup, if this file itself is ever deployed (Cloudflare dashboard, no build
+// step): an R2 bucket binding named BUCKET -> the bucket that hosts the map.
+// Trigger: cron "* * * * *".
 // The only export is the default handler object: Workers treat other named
 // exports of the main module as entrypoints, so helpers stay unexported.
 // Tests: tests/test_live_feed.py runs normalize() in Chromium against saved

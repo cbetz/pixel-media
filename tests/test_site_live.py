@@ -76,9 +76,12 @@ HARNESS = r"""
   const RealDate = Date;
   const T = window.T = { src: null };
 
+  // logs: what the script wrote with console.log; warned: with console.warn. back: by how many ms the
+  // script's own clock stands behind the world's (0, unless a scenario sets its clock back)
   T.reset = (startMs) => {
     Object.assign(T, { now: startMs, timers: [], seq: 0, busy: 0, activity: 0, asked: [], stray: [], sources: {},
-                       assets: [], logs: [], waited: [], centres: {}, ops: [], cancelled: 0, assetsReply: null });
+                       assets: [], logs: [], warned: [], waited: [], centres: {}, ops: [], cancelled: 0, assetsReply: null,
+                       back: 0 });
   };
 
   // --- the clock: time moves only when the test moves it -----------------------------
@@ -222,9 +225,10 @@ HARNESS = r"""
     const id = "__copy" + (++T.seq);
     window[id] = {
       caches: { default: T.centre(centre).cache }, fetch: T.fetch,
-      Date: { now: () => T.now, parse: (s) => RealDate.parse(s) },
+      Date: { now: () => T.now - T.back, parse: (s) => RealDate.parse(s) },
       setTimeout: T.setTimeout, clearTimeout: T.clearTimeout,
-      console: { log: (...words) => { T.logs.push(words.map(String).join(" ")); } },
+      console: { log: (...words) => { T.logs.push(words.map(String).join(" ")); },
+                 warn: (...words) => { T.warned.push(words.map(String).join(" ")); } },
     };
     const module = await T.load(
       `const { caches, fetch, Date, setTimeout, clearTimeout, console } = globalThis.${id};\n${T.src}\n` +
@@ -695,8 +699,9 @@ def test_a_failed_asking_is_not_taken_for_one_that_was_never_carried_out(world):
 
 def test_a_timer_that_fires_early_never_makes_septa_be_asked_sooner_than_15_s_after_the_asking_before(world):
     # The hold wakes a request when the kept answer is 15 s old. What the host's timers do is not known: if
-    # one fires a millisecond early, the request finds its own mark still standing (it has an answer, so it
-    # is not a mark that was never carried out) and SEPTA is not asked before the 15 s are over
+    # one fires a millisecond early, SEPTA is still not asked before the 15 s are over. (The request waits
+    # for what is left of them and then asks: the tests below. Before it did, it found the mark of its own
+    # answer's asking still standing and asked nobody: this test passed then as it passes now)
     got = world("""const plain = T.setTimeout;
                    T.setTimeout = (fn, ms = 0) => plain(fn, ms >= 1000 && ms < 2500 ? ms - 1 : ms);   // only the hold sleeps that long
                    const c = await T.copy("one");
@@ -710,6 +715,119 @@ def test_a_timer_that_fires_early_never_makes_septa_be_asked_sooner_than_15_s_af
     assert got["status"] == [200] * 6
     gaps = [b - a for a, b in zip(got["tv"], got["tv"][1:])]
     assert len(got["tv"]) >= 4 and min(gaps) >= 15000, f"SEPTA was asked {min(gaps)} ms after the asking before"
+
+
+# A copy "c" whose own waits end too early: arg.short says by how many ms, wait by wait, and arg.always by how
+# many every wait after those. Only what the script waits for a moment of its clock is early (the hold): the
+# 8 s after which a source is given up, and the sources' own times, are left as they are. "waits" lists each
+# such wait as [when it began (ms after the start), how long it was to be, how much too early it ended]
+EARLY_COPY = """const short = [...arg.short], waits = [];
+                const plain = T.setTimeout;
+                T.setTimeout = (fn, ms = 0) => {
+                  if (ms === 8000) return plain(fn, ms);
+                  const early = Math.min(ms, short.length ? short.shift() : arg.always);
+                  waits.push([T.now - t0, ms, early]);
+                  return plain(fn, ms - early);
+                };
+                const c = await T.copy("one");
+                T.setTimeout = plain;
+                """
+
+
+@pytest.mark.parametrize("short", [[1], [700], [300, 1], [1, 1]])
+def test_a_request_that_was_held_asks_when_it_wakes_though_its_timer_ended_early(world, short):
+    # A timer that ended a millisecond early left the held request with the mark of its own answer's asking
+    # still standing: it asked nobody and brought the answer the page already had, after a wait. Held by the
+    # clock, it waits what is left (twice, if that wait is early too) and asks at the moment the kept answer
+    # is 15 s old: not a millisecond sooner, and not later
+    got = world(EARLY_COPY + """
+                   const first = await T.ask(c, V);
+                   await T.at(t0 + 13800);                                       // 1.2 s early, as a page can be
+                   const held = await T.ask(c, V);
+                   return { first: first.how, held: [held.status, held.how], same: held.body === first.body,
+                            fetched: JSON.parse(held.body).fetched - arg.now, waits, done: T.now - t0,
+                            tv: T.polls(arg.urls.tv).map((at) => at - t0), rr: T.polls(arg.urls.rr).map((at) => at - t0) };""",
+                short=short, always=0, now=NOW)
+    assert got["first"] == "asked"
+    assert got["held"] == [200, "asked"] and not got["same"] and got["fetched"] == 15, "a new answer, not the one the page has"
+    assert got["tv"] == got["rr"] == [0, 15000], "asked when the kept answer was 15 s old, to the millisecond"
+    assert got["done"] == 15300
+    # What it waited for: the 1.2 s, and then each time what the clock said was left
+    want, at, left = [], 13800, 1200
+    for early in short + [0]:
+        want.append([at, left, early])
+        at += left - early
+        left = 15000 - at
+    assert got["waits"] == want and len(want) <= 3
+
+
+@pytest.mark.parametrize("short", [[1], [1, 1]])
+def test_a_weather_request_that_was_held_asks_when_it_wakes_though_its_timer_ended_early(world, short):
+    # The hold is the same lines for both files, and the tests around this one ask for the vehicles: a version
+    # that held a weather request the old way (one wait, and the clock taken as it is), or not at all, passed
+    # every one of them. So the same for the weather: a request 1.2 s before the kept report is five minutes
+    # old, whose timer ends a millisecond early (and the wait for what is left early once more), asks the
+    # weather service at the moment the five minutes are over, and SEPTA is not asked for it
+    got = world(EARLY_COPY + """
+                   const first = await T.ask(c, W);
+                   await T.at(t0 + 298800);                                      // 1.2 s before the five minutes are over
+                   const held = await T.ask(c, W);
+                   return { first: first.how, held: [held.status, held.how], same: held.body === first.body,
+                            fetched: JSON.parse(held.body).fetched - arg.now, waits, done: T.now - t0,
+                            wx: T.polls(arg.urls.wx).map((at) => at - t0),
+                            septa: T.polls(arg.urls.tv).length + T.polls(arg.urls.rr).length };""",
+                short=short, always=0, now=NOW)
+    assert got["first"] == "asked"
+    assert got["held"] == [200, "asked"] and not got["same"] and got["fetched"] == 300, "a new report, not the one the page has"
+    assert got["wx"] == [0, 300000], "asked when the kept report was five minutes old, to the millisecond"
+    assert got["septa"] == 0 and got["done"] == 300300
+    want, at, left = [], 298800, 1200
+    for early in short + [0]:
+        want.append([at, left, early])
+        at += left - early
+        left = 300000 - at
+    assert got["waits"] == want and len(want) <= 3
+
+
+def test_a_clock_that_will_not_move_does_not_hold_a_request_for_ever_and_nobody_is_asked_too_soon(world):
+    # A world in which no wait of the script ever reaches the moment it waits for: each ends 1 ms early, so
+    # that a wait of 1 ms does not move the clock at all. The request is held for three waits and no more.
+    # The kept answer is then still a young one by that clock, and is returned as one: SEPTA is not asked.
+    # The page's next request, 15 s later, asks like any request that finds an old answer
+    got = world(EARLY_COPY + """
+                   const first = await T.ask(c, V);
+                   await T.at(t0 + 13800);
+                   const held = await T.ask(c, V);
+                   const done = T.now - t0, heldWaits = waits.slice(), askedByThen = T.polls(arg.urls.tv).length;
+                   await T.at(t0 + 28800);
+                   const next = await T.ask(c, V);
+                   return { held: [held.status, held.how], same: held.body === first.body, done, heldWaits, askedByThen,
+                            next: [next.status, next.how, JSON.parse(next.body).fetched - arg.now],
+                            tv: T.polls(arg.urls.tv).map((at) => at - t0) };""", short=[], always=1, now=NOW)
+    assert got["held"] == [200, "kept"] and got["same"], "the answer the page has, as what it is: one younger than 15 s"
+    assert got["heldWaits"] == [[13800, 1200, 1], [14999, 1, 1], [14999, 1, 1]] and got["done"] == 14999
+    assert got["askedByThen"] == 1, "nobody was asked before the 15 s were over"
+    assert got["next"] == [200, "asked", 29] and got["tv"] == [0, 28800]
+
+
+def test_a_clock_set_back_while_a_request_is_held_does_not_hold_it_longer_than_three_waits_of_two_seconds(world):
+    # The script's clock is set back by 5 s while a request is held: by that clock 6.2 s are then left of the
+    # kept answer's 15. No wait is longer than the hold's own 2 s and there are three at most, so the request
+    # is answered after 5.2 s, with the kept answer, which by its clock is a young one; nobody is asked
+    got = world("""const c = await T.copy("one");
+                   const first = await T.ask(c, V);
+                   await T.at(t0 + 13800);
+                   const came = T.now;
+                   const reply = c.get(V);                                       // held: 1.2 s are left
+                   await T.settle();
+                   const timersWhileHeld = T.timers.map((t) => t.due - T.now);
+                   T.back = 5000;
+                   const held = await T.show(await T.run(reply));
+                   return { held: [held.status, held.how], same: held.body === first.body, timersWhileHeld,
+                            waited: T.now - came, tv: T.polls(arg.urls.tv).map((at) => at - t0) };""")
+    assert got["timersWhileHeld"] == [1200]
+    assert got["held"] == [200, "kept"] and got["same"]
+    assert got["waited"] == 1200 + 2000 + 2000 and got["tv"] == [0]
 
 
 # --- a source that fails ---------------------------------------------------------------------------------
@@ -850,6 +968,216 @@ def test_an_answer_that_is_not_json_is_a_failed_asking(world):
     assert (got["none"]["status"], got["none"]["how"]) == (503, "none")
 
 
+# --- an answer of SEPTA's that is no feed -----------------------------------------------------------------
+#
+# The rule (worker/site-live.template.js notTransitView, notTrainView): TransitViewAll's answer is an object
+# whose "routes" is a list; TrainView's answer is a list. Those are the shapes of the saved answers
+# (tests/fixtures/septa/) and what normalize() goes through. Anything else that comes with status 200 and as
+# JSON is no feed and fails the asking; a feed with nothing in it is a good answer.
+
+def _no_feed(source, why):
+    """The one line the script writes to the host's log for an answer that is no feed."""
+    return f"vehicles.json: Error: {URLS[source]}: no feed: {why}"
+
+
+def test_an_answer_of_septa_that_is_no_feed_is_a_failed_asking_and_the_last_good_answer_stays(world):
+    # SEPTA answers with status 200 and something that is not the feed: here an object that holds an error.
+    # normalize() makes a file with no vehicles of it, and a page that is given that file takes its vehicles
+    # away and says that there are none. It is a failed asking, as a 500 is: the last good answer stays for
+    # five minutes (the page says from two minutes on that the data has not updated), then the file is
+    # unavailable. SEPTA is tried once in 15 s, and each failed asking is one warning in the host's log
+    seconds = [15, 16, 30, 135, 299, 300, 315]
+    # What a visitor's request carries; none of it belongs in the log
+    query = "?who=a-visitor&where=40.0001,-75.0001"
+    headers = {"CF-Connecting-IP": "203.0.113.77", "X-Forwarded-For": "203.0.113.77", "Accept-Language": "xx-visitor",
+               "X-Visitor": "seen-by-nobody"}
+    # ... and what the host itself notes on a request it hands over: where the visitor is, and on whose network
+    cf = {"city": "Elsewhereville", "region": "Elsewhere", "asOrganization": "Somebody's Network", "asn": 64511}
+    got = world("""const c = await T.copy();
+                   const good = await T.ask(c, V);
+                   T.sources[arg.urls.tv] = { body: JSON.stringify({ error: "No results" }) };      // status 200, and JSON
+                   const visit = () => Object.assign(c.request(V + arg.query, { headers: arg.headers }), { cf: arg.cf });
+                   const rows = [];
+                   for (const s of arg.seconds) {
+                     await T.at(t0 + s * 1000);
+                     const before = T.asked.length, came = T.now;
+                     const r = await T.show(await T.run(c.module.default.fetch(visit(), c.env, c.ctx)));
+                     const fetched = r.status === 200 ? JSON.parse(r.body).fetched : null;
+                     // What a page that has just been opened says with this answer
+                     const opened = window.CORE.statusText({ fetched: fetched ?? 0, nowS: T.now / 1000, count: 4, failed: r.status !== 200 });
+                     rows.push({ s, status: r.status, how: r.how, same: r.body === good.body, asked: T.asked.length - before, opened,
+                                 retry: r.headers["retry-after"] ?? null, waited: T.now - came });
+                   }
+                   T.sources[arg.urls.tv] = { body: arg.tv };                                         // the feed again
+                   await T.at(t0 + 330000);
+                   const back = await T.ask(c, V);
+                   return { vehicles: JSON.parse(good.body).vehicles.length, rows, warned: T.warned, logs: T.logs,
+                            back: [back.status, back.how, JSON.parse(back.body).fetched - arg.now],
+                            carried: [visit().headers.get("cf-connecting-ip"), visit().cf.city, new URL(visit().url).search] };""",
+                seconds=seconds, query=query, headers=headers, cf=cf, now=NOW)
+    rows = {r["s"]: r for r in got["rows"]}
+    assert got["vehicles"] == 4
+    # Tried once in 15 s (both feeds), whoever asks in between: at 15, 30, 135, 299 and 315 s. The failure is
+    # written down, so a request in between waits for nothing: only the ones that ask take the feeds' 300 ms
+    assert [r["asked"] for r in got["rows"]] == [2, 0, 2, 2, 2, 0, 2]
+    assert [r["waited"] for r in got["rows"]] == [300, 0, 300, 300, 300, 0, 300]
+    for s in (15, 16, 30, 135, 299):
+        assert (rows[s]["status"], rows[s]["how"], rows[s]["same"]) == (200, "old", True), s
+    for s in (300, 315):
+        assert (rows[s]["status"], rows[s]["how"], rows[s]["retry"]) == (503, "none", "15"), s
+    # The page: the count while the file is under two minutes old, then that the data has not updated; it is
+    # never told that there are no vehicles
+    assert rows[30]["opened"].startswith("Four SEPTA vehicles on the map; updated at ")
+    assert rows[135]["opened"].startswith("SEPTA's live data hasn't updated since ") and rows[299]["opened"] == rows[135]["opened"]
+    assert rows[300]["opened"] == "Live transit is unavailable right now."
+    # The feed again: the next request asks and gets a new file
+    assert got["back"] == [200, "asked", 330]
+    # The host's log: one warning for each failed asking and nothing else; the file, the source's address, why
+    assert got["warned"] == [_no_feed("tv", 'the answer\'s "routes" is missing, not a list')] * 5 and got["logs"] == []
+    # ... with nothing of a visitor in it (the query, a header, the address the request came to), and nothing
+    # out of the source's answer either
+    assert got["carried"] == ["203.0.113.77", "Elsewhereville", query], \
+        "the stand-in's request did carry the visitor's headers, the host's notes and the query"
+    written = "\n".join(got["warned"] + got["logs"])
+    for needle in ("visitor", "203.0.113", "40.0001", "seen-by-nobody", "map.example", "No results", "Elsewhere", "Somebody", "64511"):
+        assert needle not in written, needle
+    # (What the stand-in's request cannot carry, a browser's name for one, is held on the script's text:
+    # test_of_a_visitors_request_the_script_reads_the_address_and_the_method_and_nothing_else)
+
+
+# What comes with status 200 and as JSON and is not the feed: (the feed that sends it, its answer, why the
+# script says it is none). The other feed sends its good answer
+NO_FEED = [
+    ("tv", '{"error": "No results"}', 'the answer\'s "routes" is missing, not a list'),
+    ("tv", "{}", 'the answer\'s "routes" is missing, not a list'),
+    ("tv", '{"routes": {"D1": []}}', 'the answer\'s "routes" is an object, not a list'),
+    ("tv", '{"routes": null}', 'the answer\'s "routes" is null, not a list'),
+    ("tv", '{"routes": "none"}', 'the answer\'s "routes" is a string, not a list'),
+    ("tv", "null", "the answer is null, not an object"),
+    ("tv", "[]", "the answer is a list, not an object"),
+    ("tv", '"Service unavailable"', "the answer is a string, not an object"),
+    ("tv", "0", "the answer is a number, not an object"),
+    ("tv", "false", "the answer is a boolean, not an object"),
+    ("rr", '{"error": "No results"}', "the answer is an object, not a list"),
+    ("rr", "{}", "the answer is an object, not a list"),
+    ("rr", "null", "the answer is null, not a list"),
+    ("rr", '"Service unavailable"', "the answer is a string, not a list"),
+    ("rr", "7", "the answer is a number, not a list"),
+]
+
+
+# From 15 s on one feed (arg.source) sends arg.body with status 200 while the other sends its saved answer:
+# what a copy that has an answer kept returns then, and what a data centre that has nothing kept returns
+ONE_FEED_SENDS = """const c = await T.copy();
+                    const good = await T.ask(c, V);
+                    T.sources[arg.urls[arg.source]] = { body: arg.body };
+                    await T.at(t0 + 15000);
+                    const kept = await T.ask(c, V);
+                    const none = await T.ask(await T.copy("two"), V);
+                    return { kept: [kept.status, kept.how, kept.body === good.body], none: [none.status, none.how, none.body],
+                             warned: T.warned, logs: T.logs, asked: T.asked.length };"""
+
+
+@pytest.mark.parametrize("source, body, why", NO_FEED)
+def test_what_is_no_feed_fails_the_asking_whichever_feed_sent_it(world, source, body, why):
+    # One feed sends what is not its shape while the other sends its good answer: the asking fails as a whole
+    # (a train does not vanish because the buses' feed sent an error, nor the other way round), for a copy
+    # that has an answer kept and in a data centre that has none
+    got = world(ONE_FEED_SENDS, source=source, body=body)
+    assert got["kept"] == [200, "old", True] and got["none"] == [503, "none", '{"error":"unavailable"}\n']
+    assert got["warned"] == [_no_feed(source, why)] * 2 and got["logs"] == []
+    assert got["asked"] == 6, "three askings of both feeds: the first, and one for each of the two requests after it"
+
+
+# Beyond the rule: an answer that has the feed's shape, with something in its lists that normalize() cannot
+# read. (the feed that sends it, its answer)
+UNREADABLE = [("tv", '{"routes": [null]}'), ("tv", '{"routes": [{"D1": 7}]}'), ("tv", '{"routes": [{"D1": [null]}]}'),
+              ("rr", "[null]")]
+
+
+@pytest.mark.parametrize("source, body", UNREADABLE)
+def test_what_normalize_cannot_read_in_a_feeds_lists_fails_the_asking_as_it_did_before_the_rule(world, source, body):
+    # The rule asks for the two lists and does not look into them. An entry that normalize() cannot read makes
+    # it throw, as it did before there was a rule: the asking fails and the last good answer stays. The line in
+    # the log is then the runtime's own, a plain line that names no address, not the warning of the rule
+    got = world(ONE_FEED_SENDS, source=source, body=body)
+    assert got["kept"] == [200, "old", True] and got["none"] == [503, "none", '{"error":"unavailable"}\n']
+    assert got["warned"] == [] and len(got["logs"]) == 2 and got["logs"][0] == got["logs"][1]
+    assert got["logs"][0].startswith("vehicles.json: TypeError: ") and "\n" not in got["logs"][0]
+
+
+# Where the rule ends: answers that have the feed's outer shape and carry an error INSIDE it. (the feed that
+# sends it, its answer). Made up: which shape SEPTA's errors have, nobody has seen
+ERROR_INSIDE = [("tv", '{"routes": [{}], "error": "No results"}'), ("tv", '{"routes": [{"error": "No results"}]}'),
+                ("tv", '{"routes": ["Service unavailable"]}'), ("rr", '[{"error": "No results"}]'), ("rr", '["No trains"]')]
+
+
+@pytest.mark.parametrize("source, body", ERROR_INSIDE)
+def test_where_the_rule_ends_an_error_inside_the_feeds_shape_is_read_as_a_feed_with_nobody_in_it(world, source, body):
+    # WHAT THE RULE LETS THROUGH, written down so that it is known beforehand and not found out one night. The
+    # rule asks for the outer shape, and normalize() passes over an entry that has no position: so an answer
+    # of the feed's shape with an error inside it is a good answer of no vehicles of that feed. The file is
+    # written anew with the other feed's vehicles alone, a page that is given it takes that feed's vehicles
+    # away, and nothing goes to the log. Whoever tightens the rule changes this test with it
+    got = world("""const c = await T.copy();
+                   const before = await T.ask(c, V);
+                   T.sources[arg.urls[arg.source]] = { body: arg.body };
+                   await T.at(t0 + 15000);
+                   const r = await T.ask(c, V);
+                   const file = JSON.parse(r.body);
+                   return { before: JSON.parse(before.body).vehicles.map((v) => v[0]), r: [r.status, r.how],
+                            after: file.vehicles.map((v) => v[0]), fetched: file.fetched - arg.now,
+                            warned: T.warned, logs: T.logs };""", source=source, body=body, now=NOW)
+    other = "rr" if source == "tv" else "tv"
+    assert sorted(got["before"]) == ["rr", "rr", "tv", "tv"]
+    assert got["r"] == [200, "asked"] and got["fetched"] == 15 and got["after"] == [other, other]
+    assert got["warned"] == [] and got["logs"] == []
+
+
+def test_both_feeds_sending_what_is_no_feed_is_one_line_that_names_both(world):
+    got = world("""T.sources[arg.urls.tv] = { body: "null" };
+                   T.sources[arg.urls.rr] = { body: JSON.stringify({ error: "No results" }) };
+                   const r = await T.ask(await T.copy(), V);
+                   return { r: [r.status, r.how], warned: T.warned, logs: T.logs };""")
+    assert got["r"] == [503, "none"] and got["logs"] == []
+    assert got["warned"] == [_no_feed("tv", "the answer is null, not an object") + "; "
+                             + f"{URLS['rr']}: no feed: the answer is an object, not a list"]
+    assert "\n" not in got["warned"][0]
+
+
+# Feeds with nothing in them, as at night: (TransitViewAll's answer, TrainView's answer), None for the saved
+# answer with its two vehicles
+EMPTY_FEEDS = [('{"routes": [{}]}', None), (None, "[]"), ('{"routes": [{}]}', "[]"), ('{"routes": []}', "[]"),
+               ('{"routes": [[]]}', "[]"), ('{"routes": [{"D1": []}]}', None)]
+
+
+@pytest.mark.parametrize("tv, rr", EMPTY_FEEDS)
+def test_a_feed_with_nothing_in_it_is_a_good_answer_of_no_vehicles(world, tv, rr):
+    # Nobody out at night: "routes" holds an empty object (or a route without a vehicle, or nothing), the list
+    # of trains is empty. That is the feed's shape and a good answer: the file is written anew without those
+    # vehicles, the page says how many there are, and nothing goes to the log. ("[[]]": a program that writes
+    # an empty table may write it as an empty list; normalize() reads that as no vehicles too)
+    got = world("""const c = await T.copy();
+                   const before = await T.ask(c, V);
+                   if (arg.tvNow !== null) T.sources[arg.urls.tv] = { body: arg.tvNow };
+                   if (arg.rrNow !== null) T.sources[arg.urls.rr] = { body: arg.rrNow };
+                   await T.at(t0 + 15000);
+                   const r = await T.ask(c, V);
+                   const cold = await T.ask(await T.copy("two"), V);                 // and in a data centre that has nothing kept
+                   const file = JSON.parse(r.body);
+                   const says = window.CORE.statusText({ fetched: file.fetched, nowS: T.now / 1000, count: file.vehicles.length, failed: false });
+                   return { before: JSON.parse(before.body).vehicles.length, r: [r.status, r.how], cold: [cold.status, cold.how, cold.body === r.body],
+                            file, says, warned: T.warned, logs: T.logs };""", tvNow=tv, rrNow=rr)
+    assert got["before"] == 4 and got["r"] == [200, "asked"] and got["cold"] == [200, "asked", True]
+    # The file is what the local feed writes for these answers at that second (the empty list in "routes" it
+    # cannot read: for that, what it writes for an empty object)
+    tv_read = {"routes": [{}]} if tv == '{"routes": [[]]}' else json.loads(tv) if tv else TV
+    want = _vehicles(NOW + 15, tv=tv_read, rr=json.loads(rr) if rr else RR)
+    assert got["file"] == want and len(want["vehicles"]) == (0 if tv and rr else 2)
+    assert got["says"].startswith(("No SEPTA vehicles on the map right now" if tv and rr else "Two SEPTA vehicles on the map") + "; updated at ")
+    assert got["warned"] == [] and got["logs"] == []
+
+
 def test_a_weather_answer_without_a_time_does_not_replace_the_last_observation(world):
     # The original would write a record with "observed": null, from which the page draws nothing; here the
     # last good observation stays
@@ -981,6 +1309,23 @@ def test_the_handler_needs_nothing_but_the_request_and_the_static_files(world):
     assert got["exports"] == ["__parts", "default"] and got["handler"] == ["fetch"]   # __parts is added by this test
 
 
+def test_of_a_visitors_request_the_script_reads_the_address_and_the_method_and_nothing_else():
+    # Held on the script's own text, because the tests' stand-in request cannot carry all that a real one does
+    # (a Request made in the tests' browser drops User-Agent, Referer and Cookie): of a request the handler
+    # reads the address, to tell which file is asked for, and the method. The request itself is handed to the
+    # static files and to nothing else; what answers, asks the sources and writes the log is given the file's
+    # entry and the origin, and no request. So nothing of a visitor can reach a source or the host's log
+    for path in (TEMPLATE, SITE):
+        code = "\n".join(re.sub(r"(^|\s)//.*$", "", line) for line in path.read_text().split("\n"))
+        assert re.findall(r"\brequest\b(?:\.\w+)?", code) == ["request", "request.url", "request", "request.method", "request.method"], \
+            f"{path.name}: the request is named as the handler's argument, for its address, for the static files and twice for its method"
+        assert "  async fetch(request, env, ctx) {\n    const url = new URL(request.url);\n" in code, path.name
+        assert "    if (spec === null) return env.ASSETS.fetch(request);\n" in code, path.name
+        # ... and the one way on from the handler takes the entry and the origin (the scheme and the host)
+        assert re.findall(r"\banswer\((.*?)\)", code) == ["spec, origin", "spec, url.origin"], path.name
+        assert "arguments" not in code, f"{path.name}: the handler's arguments by another name"
+
+
 # --- one source of truth -----------------------------------------------------------------------------------
 
 def test_the_functions_equal_the_originals_on_the_saved_feeds(world):
@@ -1068,6 +1413,11 @@ def test_the_numbers_are_the_originals_and_the_pages(world):
     # A source is given up well before the page asks again, and the waits are short beside that
     timeout, hold, wait, step = got["times"]
     assert timeout < page_poll and hold < page_poll - timeout and step < wait < timeout
+    # A held request waits three times at most (once, and for what is left where a timer ended early), never
+    # longer than the hold at a time: held for the longest and then asking a source that never answers, it is
+    # still answered before the page asks again
+    hold_waits = int(re.search(r"^const HOLD_WAITS = (\d+);", SITE.read_text(), re.M).group(1))
+    assert hold_waits == 3 and hold_waits * hold + timeout < page_poll
     # An asking that was never carried out is given up two seconds after a source would have been: before a
     # page asks again, and long before the weather's five minutes are over
     assert "\nconst LOST_MS = SOURCE_TIMEOUT_MS + 2000;\n" in SITE.read_text() and timeout + 2000 < page_poll

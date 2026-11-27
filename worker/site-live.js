@@ -55,11 +55,16 @@
 // then asks: otherwise every second or third request of a lone visitor would
 // bring the answer the page already has. Only that one copy holds (it looks
 // into the cache first: the answer kept there must be its own), so that the
-// copies of a data centre do not all wake and ask in the same instant.
+// copies of a data centre do not all wake and ask in the same instant. The
+// request is held by the clock, not by its timer: where a timer ends early,
+// what is left is waited too, so that the request asks when it wakes and the
+// source is still not asked sooner than 15 seconds after the asking before.
 //
 // A source that fails (no answer in eight seconds, a status that is not 2xx,
-// a body that is not JSON, a weather answer without a time): the last good
-// answer is returned while it is kept. Vehicles: five minutes, the age at
+// a body that is not JSON, an answer of SEPTA's that is not the feed, a
+// weather answer without a time): one line is written to the host's log,
+// with nothing of a visitor in it, and the last good answer is returned
+// while it is kept. Vehicles: five minutes, the age at
 // which normalize() itself drops a report as out of service; the page says
 // "hasn't updated since" from two minutes on (viewer/transit_core.js
 // STALE_S). Weather: two hours, the age past which the page draws nothing
@@ -267,11 +272,44 @@ async function getJson(url) {
   }
 }
 
+// Is an answer of SEPTA's the feed? Each of the two feeds has one shape, the
+// one normalize() goes through and the saved answers have
+// (tests/fixtures/septa/): TransitViewAll answers an object whose "routes" is
+// a list (of one object, route -> the list of its vehicles), TrainView
+// answers a list (of trains). That much is asked of an answer and no more:
+// what lies in the lists is normalize()'s to read, and a feed with nothing in
+// them (nobody out at night: "routes" a list that holds an empty object, or
+// nothing at all; an empty list of trains) is a good answer, of no vehicles.
+//
+// Anything else that comes with a status 2xx and as JSON (an object that
+// holds an error and no "routes", null, a text, a list where the object
+// should be) is no feed. normalize() makes a file without vehicles of it, and
+// a page that is given that file takes its vehicles away and says that there
+// are none. So it is a failed asking, as a status 500 is: the last good
+// answer stays.
+//
+// Each of the two returns null for a feed, or why the answer is none: the
+// kind of thing it is, never anything out of it.
+const kindOf = (v) => (v === undefined ? "missing" : v === null ? "null" : Array.isArray(v) ? "a list"
+  : typeof v === "object" ? "an object" : `a ${typeof v}`);
+function notTransitView(answer) {
+  if (answer === null || typeof answer !== "object" || Array.isArray(answer)) return `the answer is ${kindOf(answer)}, not an object`;
+  return Array.isArray(answer.routes) ? null : `the answer's "routes" is ${kindOf(answer.routes)}, not a list`;
+}
+const notTrainView = (answer) => (Array.isArray(answer) ? null : `the answer is ${kindOf(answer)}, not a list`);
+
+// An answer that came in good order and is no feed. It is written to the
+// host's log as a warning (ask)
+class NoFeed extends Error {}
+
 // One asking of SEPTA: both feeds once, as the original's pollOnce(). Either
 // feed failing fails the asking, so that the last good answer stays and a
-// train does not vanish because one feed stumbled
+// train does not vanish because one feed stumbled. An answer that is no feed
+// fails it too; the error names each feed that sent one, with its address
 async function askVehicles() {
   const [tv, rr] = await Promise.all([getJson(TRANSITVIEW), getJson(TRAINVIEW)]);
+  const none = [[TRANSITVIEW, notTransitView(tv)], [TRAINVIEW, notTrainView(rr)]].filter(([, why]) => why !== null);
+  if (none.length > 0) throw new NoFeed(none.map(([url, why]) => `${url}: no feed: ${why}`).join("; "));
   return JSON.stringify(normalize(tv, rr, Math.floor(Date.now() / 1000)));
 }
 
@@ -294,6 +332,7 @@ const LIVE = {
   "/output/live/weather.json": { name: "weather.json", freshMs: WEATHER_EVERY_MIN * 60 * 1000, keepMs: WEATHER_KEEP_MS, ask: askWeather },
 };
 const HOLD_MS = 2000;     // a request this close to the end of the kept answer's time waits for it and asks
+const HOLD_WAITS = 3;     // ... in at most this many waits: one, and what is left when a timer has ended early
 const WAIT_MS = 3000;     // how long a request waits for the answer of another one that is asking
 const WAIT_STEP_MS = 250;
 // An asking has its answer or its failure SOURCE_TIMEOUT_MS after it began. A mark that has neither this long
@@ -379,7 +418,11 @@ async function readMark(spec, origin) {
 // A mark does not count when its asking was never carried out: LOST_MS after
 // it was written there is neither a failure in it nor an answer of that
 // asking or a later one (answer() has looked for one in the cache before it
-// comes here). The request that wrote it was stopped on the way.
+// comes here). The request that wrote it was stopped on the way. (A mark
+// whose asking has its answer is not met here while its time runs: a request
+// that finds that answer young returns it, or is held until it is old. The
+// answer is looked for all the same: should a held request ever go on early,
+// its own mark still stands and the source is not asked too soon.)
 async function takeTurn(spec, origin, now) {
   const mine = remembered(spec);
   const lost = (tried) => !tried.failed && now - tried.at >= LOST_MS && !(mine.kept !== null && mine.kept.asked >= tried.at);
@@ -407,7 +450,14 @@ async function ask(spec, origin, at) {
     await writeEntry(entryUrl(origin, "kept", spec), { asked: at, text, id: kept.id }, spec.keepMs);
     return kept;
   } catch (err) {
-    console.log(`${spec.name}: ${err}`); // the last good answer stays
+    // The last good answer stays. One line goes to the host's log: the file and the error. The errors made
+    // in this script name the source's address and say why; the runtime's own (a body that is not JSON, an
+    // entry of a feed that normalize() cannot read) say what they say. Nothing of a visitor's request is
+    // written. An answer that is no feed is a warning there, where a status or a timeout is a plain line: a
+    // source that stumbles comes back by itself, one whose answers have taken another shape may keep it,
+    // and the layer then stays off until somebody has looked at what it sends
+    const line = `${spec.name}: ${err}`;
+    if (err instanceof NoFeed) console.warn(line); else console.log(line);
     if (!mine.tried || mine.tried.at <= at) mine.tried = { at, failed: true, own: true };
     await writeEntry(entryUrl(origin, "tried", spec), { at, failed: true }, at + spec.freshMs - Date.now());
     return null;
@@ -437,8 +487,17 @@ async function answer(spec, origin) {
       held.own = false;
       return found("kept", held.text);
     }
-    await sleep(Math.max(0, held.asked + spec.freshMs - Date.now()));
+    // Held until the answer is old, by the clock. A timer may end a little early (clocks are rounded, and the
+    // host's pages do not say what its timers do): a request that went on then would find the mark of its
+    // own answer's asking still standing, ask nobody, and bring the answer the page already has. So what is
+    // left is waited too, and the source is still never asked sooner than said. HOLD_WAITS waits at most, none
+    // longer than HOLD_MS: a clock that will not move must not hold a request for ever. The answer is then
+    // still a young one by that clock, and is returned as one
+    for (let waits = 0, left; waits < HOLD_WAITS && (left = held.asked + spec.freshMs - Date.now()) > 0; waits++) {
+      await sleep(Math.min(left, HOLD_MS));
+    }
     now = Date.now();
+    if (young(held, now)) return found("kept", held.text);
   }
   const turn = await takeTurn(spec, origin, now);
   if (turn.mine) {
