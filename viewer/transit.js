@@ -31,6 +31,11 @@
 // motion it stands where it was last reported and jumps on each update.
 // Nothing is drawn outside drawn ground (the lattice cells that have a frame:
 // the rail station lies outside the borough line and is in the picture).
+//
+// A vehicle the feed reports on a trolley's route with a bus's number is a bus that
+// runs the line: it is drawn as a bus, on the shapes of the bus route that routes.json
+// names in the trolley route's "bus" (routeOf). One record of odd make in the feed's
+// file costs the page that record, and no vehicle beside it (apply).
 
 import { lonLatToPx } from "./projection.js";
 import {
@@ -205,46 +210,59 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
     const seen = new Set();
     for (const record of data.vehicles) {
       if (!Array.isArray(record)) continue;
-      const [src, route, id, lon, lat, heading, late, dest, ts, cars] = record;
-      if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
-      const rid = routeOf(src, route, id);
-      const info = routeInfo(rid);
-      const kind = src === "rr" ? "rail" : info?.kind === "trolley" ? "trolley" : "bus";
-      const [x, y] = lonLatToPx(meta.fit, lon, lat);
-      // The feed keeps the map's lon/lat box, which is wider than what is
-      // drawn: a vehicle reported off drawn ground is not on this map
-      if (!onGround(x, y)) continue;
-      const key = `${src}:${id}`;
-      seen.add(key);
-      let v = vehicles.get(key);
-      const list = info ? shapesNow(rid) : null;
-      // No new report: nothing to do, unless the route's shapes arrived since
-      // and the vehicle can now be snapped onto its route in place
-      if (v && v.ts === ts && v.lon === lon && v.lat === lat && (v.motion.end.shape || !list)) continue;
-      if (info && !list) routeShapes(rid); // snapped from the next update on
-      // Trains snap farther off the track and onto any line's track; a train is
-      // drawn only on track, never on a straight line (transit_core.js planMove)
-      const opts = kind === "rail" ? { maxPx: RAIL_SNAP_PX, others: railShapes(), track: true } : { maxPx: MAX_SNAP_PX };
-      // A train or a trolley keeps to the track of its direction: what its report says (destination,
-      // heading) and where it has moved, remembered in `way` (transit_core.js snap). A bus keeps to
-      // none: its heading says which of its route's two directions it is first put on
-      const way = kind === "bus" ? null : v?.way || {};
-      if (way) Object.assign(opts, { way, dest, heading });
-      else opts.heading = heading;
-      const prevPos = v ? onRoute(motionAt(v.motion, (now - v.t0) / GLIDE_MS), v.motion, opts.maxPx) : null;
-      const snapped = list ? snap(list, x, y, prevPos, opts) : null;
-      // Off-route vehicles face SEPTA's GPS heading (a compass bearing) or keep their last one
-      const bearing = Number.isFinite(heading) ? heading : prevPos?.bearing ?? 0;
-      const target = positionOf(snapped, x, y, bearing);
-      const fields = { kind, route, rid, id, lon, lat, ts, late: Number.isFinite(late) ? late : null, dest, line: route,
-                       color: info?.color || "#555", cars: kind !== "rail" ? 1 : cars > 0 ? Math.min(cars, 8) : 4, way };
-      if (!v) {
-        v = { ...fields, motion: { kind: "jump", end: target }, t0: now };
-        vehicles.set(key, v);
-      } else {
-        Object.assign(v, fields);
-        v.motion = reduceMotion ? { kind: "jump", end: target } : planMove(prevPos, target, inv, opts);
-        v.t0 = now;
+      // ONE record of odd make costs the page that record and no other. A record whose work throws is
+      // passed over as if the file did not hold it: its vehicle is not drawn (one that was drawn is taken
+      // off, as a vehicle that has left the file is) and the status line does not count it. Seen: the
+      // object {"toString": 1} as src or as id (no text can be made of it for the vehicle's key) and as
+      // cars (it cannot be compared with a number); each threw here, the page kept the error to itself and
+      // every vehicle of that answer stood where the answer before had it. Whatever throws is passed
+      // over, not only those three: a list of the fields to be asked by typeof would hold what was seen,
+      // and the next one of odd make would again cost the whole answer.
+      let key = null;
+      try {
+        const [src, route, id, lon, lat, heading, late, dest, ts, cars] = record;
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+        const rid = routeOf(src, route, id);
+        const info = routeInfo(rid);
+        const kind = src === "rr" ? "rail" : info?.kind === "trolley" ? "trolley" : "bus";
+        const [x, y] = lonLatToPx(meta.fit, lon, lat);
+        // The feed keeps the map's lon/lat box, which is wider than what is
+        // drawn: a vehicle reported off drawn ground is not on this map
+        if (!onGround(x, y)) continue;
+        key = `${src}:${id}`;
+        seen.add(key);
+        let v = vehicles.get(key);
+        const list = info ? shapesNow(rid) : null;
+        // No new report: nothing to do, unless the route's shapes arrived since
+        // and the vehicle can now be snapped onto its route in place
+        if (v && v.ts === ts && v.lon === lon && v.lat === lat && (v.motion.end.shape || !list)) continue;
+        if (info && !list) routeShapes(rid); // snapped from the next update on
+        // Trains snap farther off the track and onto any line's track; a train is
+        // drawn only on track, never on a straight line (transit_core.js planMove)
+        const opts = kind === "rail" ? { maxPx: RAIL_SNAP_PX, others: railShapes(), track: true } : { maxPx: MAX_SNAP_PX };
+        // A train or a trolley keeps to the track of its direction: what its report says (destination,
+        // heading) and where it has moved, remembered in `way` (transit_core.js snap). A bus keeps to
+        // none: its heading says which of its route's two directions it is first put on
+        const way = kind === "bus" ? null : v?.way || {};
+        if (way) Object.assign(opts, { way, dest, heading });
+        else opts.heading = heading;
+        const prevPos = v ? onRoute(motionAt(v.motion, (now - v.t0) / GLIDE_MS), v.motion, opts.maxPx) : null;
+        const snapped = list ? snap(list, x, y, prevPos, opts) : null;
+        // Off-route vehicles face SEPTA's GPS heading (a compass bearing) or keep their last one
+        const bearing = Number.isFinite(heading) ? heading : prevPos?.bearing ?? 0;
+        const target = positionOf(snapped, x, y, bearing);
+        const fields = { kind, route, rid, id, lon, lat, ts, late: Number.isFinite(late) ? late : null, dest, line: route,
+                         color: info?.color || "#555", cars: kind !== "rail" ? 1 : cars > 0 ? Math.min(cars, 8) : 4, way };
+        if (!v) {
+          v = { ...fields, motion: { kind: "jump", end: target }, t0: now };
+          vehicles.set(key, v);
+        } else {
+          Object.assign(v, fields);
+          v.motion = reduceMotion ? { kind: "jump", end: target } : planMove(prevPos, target, inv, opts);
+          v.t0 = now;
+        }
+      } catch {
+        if (key !== null) seen.delete(key);
       }
     }
     for (const key of vehicles.keys()) if (!seen.has(key)) vehicles.delete(key);

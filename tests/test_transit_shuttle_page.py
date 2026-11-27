@@ -28,6 +28,9 @@ SHUTTLE = {"route": "D1_BUS", "shapes": [
     {"id": "out", "pts": [3200, 2790, 4400, 2790], "tunnels": []}]}
 # A bus route that comes in at the outline of drawn ground (the test site's top side, y 0)
 FROM_THE_EDGE = {"route": "110", "shapes": [{"id": "edge", "pts": [3500, 0, 3500, 900], "tunnels": []}]}
+# ... and a second shape of that route, which begins in the middle of drawn ground (round VR5: no trolley route's
+# entry names route 110, and a bus that stands where ITS shape begins is drawn all the same)
+FROM_INSIDE = {"id": "inside", "pts": [3600, 1500, 3600, 2300], "tunnels": []}
 BUS_ROUTE = {"kind": "bus", "color": "#DC2E6B", "name": "Route 101 Bus", "short": "D1 Bus"}
 EAST, WEST = 144, 324          # the test site's camera: a heading of 144 runs east along a street, 324 west
 FACES = """() => Object.fromEntries((document.querySelector('.transit-layer')?.transitItems ?? []).map((it) => [it.v.id, it.sprite.bearing]))"""
@@ -82,22 +85,27 @@ def test_a_vehicle_of_the_trolleys_route_with_a_buss_number_is_drawn_as_a_bus_on
         vehicle("tv", "D1", "0999", (3200, 2800), heading=EAST, dest="69th St Transit Center"),
         vehicle("tv", "D1", "3684a", (3100, 2800), heading=EAST, dest="69th St Transit Center"),
         vehicle("tv", "D1", "", (3000, 2800), heading=EAST, dest="69th St Transit Center"),
+        # (round VR5) what Number() would read as 3684 and as 1000 and the page's own rule does not: a blank before
+        # the digits, a power of ten. A page that told a bus by Number(id) >= from drew these two as buses
+        vehicle("tv", "D1", " 3684", (3400, 2800), heading=EAST, dest="69th St Transit Center"),
+        vehicle("tv", "D1", "1e3", (3600, 2800), heading=EAST, dest="69th St Transit Center"),
         # a bus of a bus route: its route's, whatever the file says in that route's entry (only a trolley route's counts)
         vehicle("tv", "110", 3459, (3300, 2504), heading=EAST))
     index = _index(site)
     index["routes"]["110"]["bus"] = {"route": "D1_BUS", "from": 1000}
     page = _page(open_page, site, report, at, index, {"D1_BUS": SHUTTLE})
-    page.wait_for_function(f"({VEHICLES})().length === 7")
+    page.wait_for_function(f"({VEHICLES})().length === 9")
     # From its first report on: the bus route's file was read before the first frame
     assert _drawn(page) == {"3684": ("bus", 3500, 2790), "3702": ("bus", 3650, 2776), "125": ("trolley", 3300, 2823),
                             "0999": ("trolley", 3200, 2823), "3684a": ("trolley", 3100, 2823), "": ("trolley", 3000, 2823),
-                            "3459": ("bus", 3300, 2500)}
+                            " 3684": ("trolley", 3400, 2823), "1e3": ("trolley", 3600, 2823), "3459": ("bus", 3300, 2500)}
     faces = page.evaluate(FACES)
     assert faces["3684"] == 180 and faces["3702"] == 0  # each bus faces the way it reports (of the site's four pictures)
     # The bus's picture, not the trolley's
     page.wait_for_function(f"({PIXEL})({json.dumps(_on_screen(3500, 2790, at))})[3] === 255")
     assert page.evaluate(PIXEL, _on_screen(3500, 2790, at)) == BLUE and page.evaluate(PIXEL, _on_screen(3650, 2776, at)) == BLUE
     assert page.evaluate(PIXEL, _on_screen(3300, 2823, at)) == RED
+    assert page.evaluate(PIXEL, _on_screen(3400, 2823, at)) == RED and page.evaluate(PIXEL, _on_screen(3600, 2823, at)) == RED
     # A tap says a bus, of the route the feed names
     tip = page.locator(".transit-tip")
     page.mouse.click(*_on_screen(3500, 2790, at))
@@ -106,7 +114,7 @@ def test_a_vehicle_of_the_trolleys_route_with_a_buss_number_is_drawn_as_a_bus_on
     page.mouse.click(*_on_screen(3300, 2823, at))
     page.wait_for_function("document.querySelector('.transit-tip').textContent.includes('trolley')")
     assert tip.text_content() == "Route D1 trolley to 69th St Transit Center, on time"
-    assert page.locator("#transit-status").text_content().startswith("Seven SEPTA vehicles on the map;")
+    assert page.locator("#transit-status").text_content().startswith("Nine SEPTA vehicles on the map;")
     assert len(_asked(page, "D1_BUS")) == 1 and len(_asked(page, "D1")) == 1
     # It stands, then drives on: it stays the bus it is, on its shape (a bus keeps to no track and has no `way`)
     bus = lambda at_, heading: vehicle("tv", "D1", 3684, at_, heading=heading, late=9, dest="69th St Transit Center")
@@ -185,15 +193,21 @@ def test_a_bus_that_stands_where_its_route_turns_round_is_drawn_and_one_at_the_m
         # 5 px past the start of a shape that begins on the outline: a bus that is coming onto the map, as before
         vehicle("tv", "110", 8, (3500, 5), heading=234),
         vehicle("tv", "110", 9, (3500, 40), heading=234),
+        # (round VR5) a bus of route 110, which no trolley route's entry names, 5 px past the start of a shape that
+        # begins in the middle of drawn ground: drawn at its place, as the bus of the trolley's line is. A page that
+        # told the outline of drawn ground only to the bus route a trolley's entry names did not draw it
+        vehicle("tv", "110", 10, (3600, 1505), heading=234),
         # a TROLLEY 5 px past the start of a shape that says nothing of its direction (the test site's own file, as
         # the published route files are): not a bus's shape, so as before, though it begins inside drawn ground
         vehicle("tv", "D1", 125, (2605, 2824), heading=EAST, dest="69th St Transit Center"))
-    page = _page(open_page, site, report, at, _index(site), {"D1_BUS": SHUTTLE, "110": FROM_THE_EDGE}, z=z)
-    page.wait_for_function(f"({VEHICLES})().length === 4")
-    assert _drawn(page) == {"3684": ("bus", 3205, 2790), "3690": ("bus", 3197, 2790), "3700": ("bus", 3212, 2790), "9": ("bus", 3500, 40)}
-    assert page.evaluate(FACES) == {"3684": 180, "3690": 180, "3700": 180, "9": 270}     # east along its street; route 110's bus down its own
+    route_110 = {**FROM_THE_EDGE, "shapes": FROM_THE_EDGE["shapes"] + [FROM_INSIDE]}
+    page = _page(open_page, site, report, at, _index(site), {"D1_BUS": SHUTTLE, "110": route_110}, z=z)
+    page.wait_for_function(f"({VEHICLES})().length >= 4")      # one answer's vehicles are drawn in one frame
+    assert _drawn(page) == {"3684": ("bus", 3205, 2790), "3690": ("bus", 3197, 2790), "3700": ("bus", 3212, 2790), "9": ("bus", 3500, 40),
+                            "10": ("bus", 3600, 1505)}
+    assert page.evaluate(FACES) == {"3684": 180, "3690": 180, "3700": 180, "9": 270, "10": 270}     # east along its street; route 110's buses down theirs
     # The status line counted the bus that was not drawn, and counts the one at the edge that is not drawn yet
-    assert page.locator("#transit-status").text_content().startswith("Six SEPTA vehicles on the map;")
+    assert page.locator("#transit-status").text_content().startswith("Seven SEPTA vehicles on the map;")
     # The bus at the edge comes in: drawn once its rear axle is on the map
     _then(page, report, 1, vehicle("tv", "110", 8, (3500, 30), heading=234), vehicle("tv", "D1", 3684, (3206, 2791), heading=None, dest="69th St Transit Center"))
     assert _drawn(page) == {"3684": ("bus", 3206, 2790), "8": ("bus", 3500, 30)}

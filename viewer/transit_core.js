@@ -588,12 +588,20 @@ export function pointInPolygon(flat, x, y) {
 
 // "Route D1 trolley to Media, 3 min. late" (AP style; lateness straight from
 // SEPTA). A vehicle of the made-up replay (statusText below) says that it is one.
+// What a live file hands over is said only where it is what it should be: a destination where typeof says
+// it is a text; a route, a line and a train's number where each is a text or a number; a lateness where it
+// is a number. Whatever else stands in their place (null, true, a list, an object) is left out, and nothing
+// is made into a text: an object whose toString is no function cannot be, and a tap on its vehicle threw
+// (seen with such a destination, Nov. 27, 2026; `plain`, above, is the same rule for the snapping).
 export function describe(v, madeUp = false) {
-  const late = v.late === null || v.late === undefined ? "" :
+  const said = (s) => (typeof s === "string" || Number.isFinite(s) ? String(s) : "");
+  const late = !Number.isFinite(v.late) ? "" :
     v.late === 0 ? ", on time" : v.late > 0 ? `, ${v.late} min. late` : `, ${-v.late} min. early`;
-  const to = v.dest ? ` to ${v.dest}` : "";
-  const text = v.kind === "rail" ? `${v.line} Line train ${v.id}${to}${late}`
-    : `Route ${v.route} ${v.kind === "trolley" ? "trolley" : "bus"}${to}${late}`;
+  const to = typeof v.dest === "string" && v.dest ? ` to ${v.dest}` : "";
+  const route = said(v.route), line = said(v.line), id = said(v.id), kind = v.kind === "trolley" ? "trolley" : "bus";
+  const what = v.kind === "rail" ? `${line ? `${line} Line train` : "Train"}${id ? ` ${id}` : ""}`
+    : route ? `Route ${route} ${kind}` : kind === "bus" ? "Bus" : "Trolley";
+  const text = `${what}${to}${late}`;
   return madeUp ? `${text} (made up for a try-out, not a real vehicle)` : text;
 }
 

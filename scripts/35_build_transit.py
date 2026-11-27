@@ -26,7 +26,14 @@ main track where one runs beside it all the way, and a trolley's the mapped
 tram line (pixelmedia.transit.Tracks): each direction the track it uses, by
 the ways' tags (railway:preferred_direction) or, where they say nothing, the
 one to its right. --no-tracks leaves both as the timetable draws them. Bus
-shapes are SEPTA's as they are.
+shapes are SEPTA's as they are, but for a spur: a stretch shorter than 15 m
+on which the line turns one way and then sharply the other, where it rounds
+a corner (pixelmedia.transit.spurs says it in full, with its constants). A
+bus drawn on one stands across its street. The point at the spur's tip is
+left out, so the line runs straight from the point before it to the point
+after it, and every point left out is printed with its shape. On this map:
+one point of each of D1_BUS's two shapes, where the bus leaves the trolley's
+street (Nov. 27, 2026). A rail or trolley shape never loses a point this way.
 
 Which way a shape leads. "dir" is the direction of the trips that run a rail
 or trolley shape, "to" the sorted list of where they are bound: the trips'
@@ -128,7 +135,7 @@ def main(argv=None):
     tracks = tr.Tracks({"elements": [el for path in track_files for el in json.loads(path.read_text())["elements"]]},
                        shift) if track_files else None
 
-    files, routes, rail_lines, off_ground, off_track = {}, {}, {}, [], []
+    files, routes, rail_lines, off_ground, off_track, spurs = {}, {}, {}, [], [], []
     for feed in feeds.values():
         shapes = tr.shapes_by_id(feed["shapes"])
         # The stations a train can still be bound for from the map on, so that a railway's shapes can say
@@ -145,11 +152,13 @@ def main(argv=None):
             if kind is None or not used[rid]:
                 continue
             ours = [shapes[sid] for sid in sorted(used[rid]) if sid in shapes]
-            pieces, seen = [], {}
+            pieces, seen, left_out = [], {}, {}
             for sid in sorted(used[rid]):
                 if sid not in shapes:
                     continue
-                found = tr.shape_pieces(*shapes[sid], fit, clip, kind, None, cut_to, tracks, shift)
+                # What the spur rule leaves out of a bus shape (pixelmedia.transit.remove_spurs), to be said below
+                gone = []
+                found = tr.shape_pieces(*shapes[sid], fit, clip, kind, None, cut_to, tracks, shift, left_out=gone)
                 if kind != "bus" and found and found == tr.shape_pieces(*shapes[sid], fit, clip, kind, None, cut_to,
                                                                        None, shift):
                     off_track.append(f"{rid} shape {sid}")  # no mapped track beside it: SEPTA's own line
@@ -170,6 +179,7 @@ def main(argv=None):
                     if run.get("dir") is not None:
                         seen[key].update(dir=run["dir"], to=list(run["to"]))
                     pieces.append(seen[key])
+                    left_out[sid] = gone  # of the shapes that are written: a second copy of a line says nothing twice
             if not pieces:
                 # In the feed's box but never on a frame: said once, so nobody looks for its file
                 if any(tr.shape_pieces(*s, fit, clip, kind, None) for s in ours):
@@ -183,6 +193,11 @@ def main(argv=None):
                 # TrainView calls the line "Media/Wawa"; GTFS calls it "Media/Wawa Line"
                 rail_lines[routes[rid]["name"].removesuffix(" Line")] = rid
             print(f"  {rid:>8} {kind:8} {len(pieces)} shapes")
+            for sid, gone in left_out.items():
+                for g in gone:
+                    spurs.append(f"{rid} shape {sid} point {g['point']}")
+                    print(f"  {rid:>8} shape {sid}: left out point {g['point']} of {g['of']} (lon {g['lon']}, lat {g['lat']}; map px "
+                          f"({g['px'][0]}, {g['px'][1]})): a spur, {g['aside_m']} m aside and a turn of {g['turn_deg']} degrees on")
     # A trolley route whose buses run under its name: how the page tells them, and whose shapes they run
     for rid, entry in routes.items():
         entry.update(tr.bus_under(rid, {r: e["kind"] for r, e in routes.items()}))
@@ -217,6 +232,8 @@ def main(argv=None):
     if off_track:
         why = "--no-tracks" if args.no_tracks else "no mapped track beside them"
         print(f"rail and trolley shapes left as the timetable draws them ({why}): {', '.join(off_track)}")
+    print(f"spurs left out of bus shapes (pixelmedia.transit.spurs): {len(spurs)} point{'' if len(spurs) == 1 else 's'}"
+          + (f": {', '.join(spurs)}" if spurs else ""))
     sizes = sum(len(text.encode()) for text in files.values())
     print(f"{len(routes)} routes ({sum(r['kind'] == 'bus' for r in routes.values())} bus) for map version "
           f"{meta['version']}, drawn ground {len(u['cells'])} cells; "

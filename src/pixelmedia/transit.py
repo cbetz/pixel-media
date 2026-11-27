@@ -749,8 +749,131 @@ def remove_spikes(x, y):
     return p[:, 0], p[:, 1]
 
 
+# --- spurs ------------------------------------------------------------------------
+# Where the bus that runs the trolley's line leaves the trolley's street, the timetable's own line for it
+# does not turn the corner. It bears 27 degrees LEFT off the street for 13.4 m, to a point across the
+# junction, and there turns 89 degrees right onto the cross street (D1_BUS, shapes 319621 and 319617, the
+# 20th and the 422nd point: map px (5627, 1393), (5641, 1362) and on). The real bus turned without going
+# there (Nov. 27, 2026, no. 3684), and the page drew it on that stretch, 87 degrees off its heading and
+# across the street for half a minute; a bus that did not report there still ran out along it and back.
+# No vehicle turns left in order to turn right. Such a stretch is a SPUR, and the build leaves it out of a
+# bus shape (remove_spurs; never out of a rail or trolley shape, which lies on mapped track):
+SPUR_MAX_M = 15.0        # it is shorter than this. A bus is 12.2 m long; the stretch found measures 13.4 m in
+#                          the timetable's own line (the map draws it 34 px long: the camera foreshortens)
+SPUR_TURN_DEG = 60.0     # at one end, its TIP, the line turns at least this sharply ...
+SPUR_BACK_DEG = 150.0    # ... and no more than this: more is a turning back (a U-turn, or remove_spikes' out-and-back)
+SPUR_ASIDE_DEG = 20.0    # at its other end the line turns the OTHER way, by this or more
+SPUR_CORNER_DEG = 30.0   # and past it the line goes on this far, or more, off the way it came, to the tip's side
+
+
+def spurs(x, y) -> list[dict]:
+    """The spurs of a line (local meters, in order), as it stands: [{"tip", "points", "aside_m",
+    "turn_deg", "aside_deg", "corner_deg"}], indices into the line as given.
+
+    The line TURNS at a point where its direction changes by SPUR_ASIDE_DEG or more (a street that is
+    drawn in many short pieces turns at none of them). A spur is a stretch of the line between two
+    such points next to one another, where
+
+    - the stretch, measured along the line, is shorter than SPUR_MAX_M;
+    - at one of the two, the TIP, the line turns sharply: SPUR_TURN_DEG to SPUR_BACK_DEG;
+    - at the other it turns the other way, and past the tip it does not turn the tip's way again
+      within SPUR_MAX_M (turns to one side, one soon after the other, are a bend, a loop or a
+      hairpin drawn in pieces);
+    - the line then goes on as round a corner: its direction SPUR_MAX_M past the stretch is
+      SPUR_CORNER_DEG or more off its direction SPUR_MAX_M before it, to the side the tip turns to.
+      Where the two turns all but undo one another the line has stepped aside onto a way beside
+      its own, and that is kept: an S-bend, a change of lane, a crossing whose two arms do not
+      meet (bus route 118 at map px (6131, 2604): 87 degrees left and round to the right again
+      within 9 m, 12 degrees in all).
+
+    "tip": the point where the line turns sharply; "points": what is to be left out, the tip and
+    whatever points lie on the stretch (which turn nowhere), so that the line runs straight from the
+    stretch's other end to the point past the tip; "aside_m": the stretch; "turn_deg", "aside_deg":
+    the turns at the tip and at the other end; "corner_deg": how far the line goes on off its way.
+    The first and the last point of a line turn nowhere and are never left out: a line that begins
+    or ends with a short stretch keeps it. A point given several times in a row is one point."""
+    p = np.column_stack([np.asarray(x, float), np.asarray(y, float)])
+    if len(p) < 4:
+        return []
+    # each distinct point by its first copy: at[k] is where the k-th one stands in the line as given
+    at = np.nonzero(np.concatenate([[True], np.hypot(*np.diff(p, axis=0).T) > 1e-6]))[0]
+    q = p[at]
+    if len(q) < 4:
+        return []
+    seg = np.diff(q, axis=0)
+    length = np.hypot(*seg.T)
+    along = np.concatenate([[0.0], np.cumsum(length)])
+    angle = lambda a, b: math.degrees(math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]))  # to the left positive
+    turn = np.zeros(len(q))
+    turn[1:-1] = [angle(seg[k - 1], seg[k]) for k in range(1, len(q) - 1)]
+    turning = [int(k) for k in np.nonzero(np.abs(turn) >= SPUR_ASIDE_DEG)[0]]
+
+    def way(k, step):
+        """The line's direction SPUR_MAX_M before (step -1) or past (1) its k-th point: the leg that
+        lies that far along, or the line's first or last leg where it is shorter."""
+        i = k if step > 0 else k - 1
+        run = length[i]
+        while run < SPUR_MAX_M and 0 <= i + step < len(length):
+            i += step
+            run += length[i]
+        return seg[i]
+
+    copies = lambda k: range(at[k], at[k + 1] if k + 1 < len(at) else len(p))
+    out = []
+    for n, tip in enumerate(turning):
+        if not SPUR_TURN_DEG <= abs(turn[tip]) <= SPUR_BACK_DEG:
+            continue
+        gone, found = {tip}, None
+        # the stretch may lie before the tip or after it: its other end, and the turning point past the tip
+        for end, past in ((turning[n - 1] if n else None, turning[n + 1] if n + 1 < len(turning) else None),
+                          (turning[n + 1] if n + 1 < len(turning) else None, turning[n - 1] if n else None)):
+            if end is None or abs(along[tip] - along[end]) >= SPUR_MAX_M or turn[end] * turn[tip] >= 0:
+                continue
+            if past is not None and abs(along[tip] - along[past]) < SPUR_MAX_M and turn[past] * turn[tip] > 0:
+                continue
+            lo, hi = min(tip, end), max(tip, end)
+            corner = angle(way(lo, -1), way(hi, 1))
+            if abs(corner) < SPUR_CORNER_DEG or corner * turn[tip] <= 0:
+                continue
+            gone.update(range(lo + 1, hi))
+            if found is None or abs(along[tip] - along[end]) < found["aside_m"]:
+                found = {"aside_m": float(abs(along[tip] - along[end])), "turn_deg": float(abs(turn[tip])),
+                         "aside_deg": float(abs(turn[end])), "corner_deg": float(abs(corner))}
+        if found:
+            out.append({"tip": int(at[tip]), "points": [int(i) for k in sorted(gone) for i in copies(k)], **found})
+    return out
+
+
+def remove_spurs(x, y, near=None):
+    """A line (local meters) without its spurs (see spurs): (x, y, what was left out).
+
+    Every spur of the line is left out at once, and the line that comes out is looked at again,
+    until it has none: the result has no spur by the same rule, and a line and the same line run the
+    other way lose the same points. near (a shapely geometry in local meters: the map's area): only
+    spurs whose tip lies within SPUR_MAX_M of it are left out. The timetable's lines run for tens of
+    kilometers past this map, and what they do there is neither this map's to mend nor to speak of.
+
+    What was left out: the dicts of spurs, "tip" and "points" as indices into the line as GIVEN, and
+    "at": the (x, y) of each of "points"."""
+    from shapely.geometry import Point
+
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    index = np.arange(len(x))  # of each point that is still there: where it stood in the line as given
+    out = []
+    while True:
+        found = [s for s in spurs(x, y) if near is None or near.distance(Point(x[s["tip"]], y[s["tip"]])) < SPUR_MAX_M]
+        if not found:
+            return x, y, out
+        keep = np.ones(len(x), bool)
+        for s in found:
+            keep[s["points"]] = False
+            out.append({**s, "tip": int(index[s["tip"]]), "points": [int(index[i]) for i in s["points"]],
+                        "at": [(float(x[i]), float(y[i])) for i in s["points"]]})
+        x, y, index = x[keep], y[keep], index[keep]
+
+
 def shape_pieces(lon, lat, fit: dict, clip_box, kind: str, tunnels: Tunnels | None, ground=None,
-                 tracks: Tracks | None = None, shift_m=None):
+                 tracks: Tracks | None = None, shift_m=None, left_out: list | None = None):
     """One GTFS shape -> pieces inside `clip_box` (lon/lat), each
     {"pts": [x0, y0, x1, y1, ...] map px (integers), "tunnels": [[d0, d1], ...]
     px along the piece}. A route that leaves the map and comes back makes
@@ -761,16 +884,34 @@ def shape_pieces(lon, lat, fit: dict, clip_box, kind: str, tunnels: Tunnels | No
     a piece keeps to the track's line within TRACK_SIMPLIFY_PX and its points
     a tenth of a pixel. `shift_m` (datum_shift): the shape is true WGS84 and
     is moved by that many meters (east, north) into the map's frame first;
-    `clip_box` and `ground` are the map's own and are not moved."""
+    `clip_box` and `ground` are the map's own and are not moved.
+
+    A BUS shape loses its spurs on and beside the map before it is cut
+    (remove_spurs; a rail or trolley shape never does). `left_out`: a list
+    that is told what was left out, one entry a point of the timetable's
+    line: {"point": which of the line's points, counted from 1, "of": how
+    many it has, "lon", "lat": as the timetable gives it, "px": where the
+    map has it, "aside_m", "turn_deg": the spur it stood on}."""
+    lon0, lat0 = np.asarray(lon, float), np.asarray(lat, float)
     if shift_m:
         lon, lat = datum.wgs84_to_working(lon, lat, shift_m=shift_m)
-    x, y = remove_spikes(*local_m(lon, lat))
-    line = LineString(np.column_stack([x, y]))
+    x0, y0 = local_m(lon, lat)
+    x, y = remove_spikes(x0, y0)
     bx0, by0 = local_m(clip_box[0], clip_box[1])
     bx1, by1 = local_m(clip_box[2], clip_box[3])
     area = box(float(bx0), float(by0), float(bx1), float(by1))
     if ground is not None:
         area = area.intersection(ground)
+    if kind == "bus":
+        x, y, spurred = remove_spurs(x, y, area)
+        for spur in spurred if left_out is not None else ():
+            for mx, my in spur["at"]:
+                i = int(np.nonzero((x0 == mx) & (y0 == my))[0][0])  # the point in the timetable's own line
+                where = lonlat_to_px(fit, *lonlat_from_local(mx, my))
+                left_out.append({"point": i + 1, "of": len(lon0), "lon": float(lon0[i]), "lat": float(lat0[i]),
+                                 "px": [int(round(float(v))) for v in where],
+                                 "aside_m": round(spur["aside_m"], 1), "turn_deg": round(spur["turn_deg"])})
+    line = LineString(np.column_stack([x, y]))
     clipped = line.intersection(area)
     parts = [clipped] if isinstance(clipped, LineString) else list(getattr(clipped, "geoms", []))
     out = []

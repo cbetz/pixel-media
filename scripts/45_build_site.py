@@ -903,8 +903,15 @@ def stamps(folder, p):
             findings.append(f"{rel}: carries no stamp of its {what}: the page would ask for them by their plain names, and "
                             f"a browser that has an earlier upload's would keep drawing with those for up to {kept}. {again}")
         elif not good:
+            # What the page does with it (viewer/transit.js `stamped`): a text of 1 to 64 letters, digits, dots,
+            # dashes or underscores goes into the addresses; anything else is no stamp to the page
+            taken = isinstance(carried, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", carried) is not None
             findings.append(f"{rel}: its stamp is not what the build writes ({tr.STAMP_DIGITS} hex digits), and the page "
-                            f"puts it into the address of every one of its {what}. {again}")
+                            + (f"puts it into the address of every one of its {what}" if taken else
+                               f"does not take it for a stamp at all (to the page a stamp is a text of 1 to 64 letters, digits, "
+                               f"dots, dashes or underscores): it asks for its {what} by their plain names, and a browser that "
+                               f"has an earlier upload's would keep drawing with those for up to {kept}")
+                            + f". {again}")
         elif found != carried:
             findings.append(f"{rel}: carries the stamp {carried}, and the {len(names)} {what} beside it "
                             + (f"hash to {found}" if whole else "are not all there")

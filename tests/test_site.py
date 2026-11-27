@@ -594,7 +594,8 @@ IN_SOURCES = {
     "masks built before the build wrote a stamp": (lambda p: rewrite(p.overlay / "occlusion.json", lambda d: d.pop("stamp")),
                                                    r"occlusion\.json: carries no stamp of its mask tiles: .* for up to a day\. Build them again \(scripts/36_build_occlusion\.py\)"),
     "a stamp that is no word the build writes": (lambda p: _add_to_json(p.overlay / "occlusion.json", stamp="1&x=<b>"),
-                                                 r"occlusion\.json: its stamp is not what the build writes \(16 hex digits\), and the page puts it into the address of every one of its mask tiles"),
+                                                 r"occlusion\.json: its stamp is not what the build writes \(16 hex digits\), and the page does not take it for a stamp at all "
+                                                 r".*: it asks for its mask tiles by their plain names"),
     "a stamp that is a number": (lambda p: _add_to_json(p.transit / tv.GTFS / "routes.json", stamp=1234567890123456),
                                  r"routes\.json: its stamp is not what the build writes \(16 hex digits\)"),
     "the right stamp with a line feed after it": (lambda p: rewrite(p.transit / tv.GTFS / "routes.json", lambda d: d.update(stamp=d["stamp"] + "\n")),

@@ -124,6 +124,20 @@ def test_a_text_that_flickers_between_two_that_decide_nothing_is_no_new_errand(j
     seen = _old(js, "return run([out, inb], arg.reports, rail);", reports=once)
     assert seen == _old(js, "return run([out, inb], arg.reports, rail);", reports=[[x, y, "A place"] for x, y, _ in once])
     assert [s[0] for s in seen] == ["OUT", "OUT", "IN", "IN"] and {s[1] for s in seen[1:]} == {"along"}
+    # After a first report whose text DID decide (round VR5; review-small, finding 1): Wawa once, then a text that
+    # is null and empty in turn while the train runs east. The errand to Wawa ends with the first text that
+    # decides nothing, and the flicker after it is no new one: as with an empty text for good, the train is
+    # turned at its sixth report. What is remembered is the direction the LAST report's text decided (way.bound),
+    # not the last direction any text decided: kept so, every flicker was a new errand again and the train stood
+    # on the outbound track for good
+    after = lambda texts: _old(js, "return run([out, inb], arg.reports, rail);",
+                               reports=[[1000, 1002, "Wawa"]] + [[1000 + px(m), 1002, texts[i % 2]] for i, m in enumerate(EAST[1:])])
+    for_good = after(["", ""])
+    assert [s[0] for s in for_good] == ["OUT"] * 5 + ["IN"] and for_good[-1][2] == round(1000 + px(200))
+    for pair in ([None, ""], ["", None], [" ", ""], [None, None]):
+        assert after(pair) == for_good, pair
+    # ... and while the text still says Wawa the same run is an outbound train's for those six reports
+    assert [s[0] for s in after(["Wawa", "Wawa"])] == ["OUT"] * 6
 
 
 TRAM = ("const w = T.prepareShape({id: 'W', pts: [3000, 500, 0, 500], tunnels: [], dir: '0', to: ['Media']}, inv);"
