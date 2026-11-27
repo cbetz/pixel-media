@@ -52,6 +52,16 @@ const MASK_CACHE = 400;
 // only zoomed in: below this a bus is a few px long and per-car work isn't worth it
 const TREE_MIN_SCALE = 0.3;
 const TREE_CACHE = 120; // full-resolution tiles, 256 KB each decoded
+// Sprites and masks are drawn crisp at their own size and larger, and smoothed
+// only where they are clearly smaller: smaller by more than this, the map's own
+// rule and number (viewer.js ZOOM_SLACK). The scale a frame is drawn at is
+// worked out from two screen positions. Where it is meant to be exactly 1 (a
+// link's z=1.000, a search), or the 0.5 or 0.25 at which a level of the mask
+// is pixel for pixel (the opening view is 0.5), it comes out a few parts in
+// 10^16 off, to either side, by the window's width and where the view is.
+// Compared bare, a trolley at 1:1 was smoothed in one view and crisp in the
+// next, and at 0.5 the mask was the full-size level shrunk, not the half-size one.
+const ZOOM_SLACK = 1e-6;
 
 // base: the area's folder ("../output/media/"). trees: whether a tree mask
 // was built for this cut; the page asks for none unless told so (viewer.js).
@@ -310,7 +320,8 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
     const p0 = item.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0));
     const p1 = item.imageToViewerElementCoordinates(new OpenSeadragon.Point(1000, 0));
     const scale = (p1.x - p0.x) / 1000;
-    if (scale < MIN_SCALE) { drawn = []; canvas.dataset.drawn = "0"; canvas.transitItems = drawn; return; } // zoomed out: nothing to draw
+    // Clearly below the number (ZOOM_SLACK): a link's z=0.100 reads a hair short of 0.1 in some views, and showed no vehicle there
+    if (scale < MIN_SCALE - ZOOM_SLACK) { drawn = []; canvas.dataset.drawn = "0"; canvas.transitItems = drawn; return; } // zoomed out: nothing to draw
     const toScreen = (x, y) => [p0.x + x * scale, p0.y + y * scale];
     const margin = 80 * Math.max(scale, 0.1) + 10;
     const visible = (sx, sy) => sx > -margin && sy > -margin && sx < w + margin && sy < h + margin;
@@ -343,7 +354,7 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
     g.globalCompositeOperation = "source-over";
     g.clearRect(0, 0, scratch.width, scratch.height);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.imageSmoothingEnabled = scale < 1;
+    g.imageSmoothingEnabled = scale < 1 - ZOOM_SLACK; // clearly below 1: at 1:1 a sprite's pixels stay crisp
     const treesNow = trees && scale >= TREE_MIN_SCALE;
     for (const it of items) {
       const { sx, sy, sprite: s } = it;
@@ -351,16 +362,17 @@ export function createTransitLayer(viewer, { meta, base, liveUrl, button = null,
       if (c) g.drawImage(c, 0, 0, s.w, s.h, sx - s.ax * scale, sy - s.ay * scale, s.w * scale, s.h * scale);
       else g.drawImage(sheet, s.x, s.y, s.w, s.h, sx - s.ax * scale, sy - s.ay * scale, s.w * scale, s.h * scale);
     }
-    // Erase behind buildings: the mask level closest to the screen scale
+    // Erase behind buildings: the mask level closest to the screen scale (a
+    // scale a hair above a level's own still takes that level: ZOOM_SLACK)
     const top = Math.max(...occlusion.levels);
-    const drop = Math.min(occlusion.levels.length - 1, Math.max(0, Math.floor(Math.log2(1 / scale))));
+    const drop = Math.min(occlusion.levels.length - 1, Math.max(0, Math.floor(Math.log2(1 / scale) + ZOOM_SLACK)));
     const level = top - drop;
     const span = occlusion.tile_size * 2 ** drop; // map px per mask tile
     const ix0 = Math.max(0, Math.floor(-p0.x / scale / span)), iy0 = Math.max(0, Math.floor(-p0.y / scale / span));
     const ix1 = Math.min(Math.ceil(occlusion.width / span) - 1, Math.floor((w - p0.x) / scale / span));
     const iy1 = Math.min(Math.ceil(occlusion.height / span) - 1, Math.floor((h - p0.y) / scale / span));
     g.globalCompositeOperation = "destination-out";
-    g.imageSmoothingEnabled = scale * 2 ** drop < 1;
+    g.imageSmoothingEnabled = scale * 2 ** drop < 1 - ZOOM_SLACK; // a level at its own size erases with hard edges
     for (let ty = iy0; ty <= iy1; ty++) {
       for (let tx = ix0; tx <= ix1; tx++) {
         const m = maskTile(level, tx, ty);

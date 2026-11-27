@@ -60,6 +60,20 @@ const BADGE_IN_BAR = "(max-width: 920px)";
 // (map px); 0 here, the buildings are low.
 const START_VIEW = { lon: -75.39104, lat: 39.91815, dy: 0, z: 0.5 };
 
+// "Zoomed out" is a zoom clearly below 1: below it by more than this. A zoom
+// that is meant to be exactly 1 comes back from OpenSeadragon a hair short of
+// it in many windows: a link's z=1.000, and a search, which goes to 1, read
+// 0.9999999999999999 wherever the window's width w makes
+// (w / W) * (1 / (w / W)) fall below 1 in floating point (W: the map's
+// width). On this map of 8,192 px that is 233 of the widths 320 to 2,560,
+// among them 412, 428 and 834: phones and tablets. A bare "z < 1" smoothed
+// the map there at exactly 1:1, and on a screen with more than one device
+// pixel per px the pixel art was drawn blurred until the visitor zoomed.
+// 1e-6 is far above that error (about 1e-16) and far below any step a
+// visitor zooms by: at 1 - 1e-6 the whole map is under 0.01 px smaller than
+// at 1. transit.js holds the same number for the vehicles and their mask.
+const ZOOM_SLACK = 1e-6;
+
 // The offline copy (scripts/27_offline_copy.py) sets <html data-offline="1">:
 // no request may leave the machine, so address search is off there
 const offline = document.documentElement.dataset.offline === "1";
@@ -153,6 +167,20 @@ async function show(found) {
     animationTime: reduceMotion ? 0 : 0.8,
     springStiffness: reduceMotion ? 100 : 6.5,
     imageSmoothingEnabled: false,
+    // Where OpenSeadragon draws on its 2D canvas and does not take the device
+    // for an iPhone or iPad (a touch device that names itself a Mac, as an
+    // iPad's browser does; any browser without WebGL), it draws through a
+    // second canvas above zoom 1.1, made so that the seams between enlarged,
+    // smoothed tiles do not show. This page never smooths an enlarged map,
+    // and that canvas has a smoothing setting of its own, which
+    // updateSmoothing below does not reach: it keeps what the rule said when
+    // the canvas was made or the window last changed size. After one step
+    // from a zoom below 1 to one above 1.1 (reduced motion: a pasted link,
+    // the zoom-in button twice), or, once that canvas was there, after a
+    // tablet was turned while zoomed out, the map was drawn blurred at every
+    // zoom above 1.1 from then on. Infinity: that canvas is never used here,
+    // and the rule below is all that decides the map's smoothing.
+    smoothTileEdgesMinZoom: Infinity,
     gestureSettingsMouse: { clickToZoom: false },
     // Inertia is our own (inertia.js): OpenSeadragon's touch flick can glide
     // backward after a pause, so it's off
@@ -193,7 +221,8 @@ async function show(found) {
   function updateSmoothing() {
     if (!base0()) return;
     const z = base0().viewportToImageZoom(viewer.viewport.getZoom(true));
-    viewer.drawer.setImageSmoothingEnabled(z < 1);
+    // Clearly below 1, not a hair below it: exactly 1:1 stays crisp in every window (ZOOM_SLACK)
+    viewer.drawer.setImageSmoothingEnabled(z < 1 - ZOOM_SLACK);
   }
   viewer.addHandler("animation", updateSmoothing);
   viewer.addHandler("animation-finish", updateSmoothing);
