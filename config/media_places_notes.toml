@@ -24,3 +24,46 @@
 #
 # A building in which open data counts dwellings answers only once its block here carries not_a_home.
 # The build refuses a word it does not know, so a typing slip cannot pass unseen.
+
+# 2026-11-28: the owner's word on the eight listed buildings in which open data counts dwellings:
+# all of them may answer.
+
+[[place]]
+name = "Delaware County Institute of Science"
+not_a_home = "2026-11"
+why = "the owner's word, 2026-11-28: may answer"
+
+[[place]]
+name = "Media Theatre"
+not_a_home = "2026-11"
+why = "the owner's word, 2026-11-28: may answer"
+
+[[place]]
+name = "First National Bank building"
+not_a_home = "2026-11"
+why = "the owner's word, 2026-11-28: may answer"
+
+[[place]]
+name = "Christ Church (Episcopal)"
+not_a_home = "2026-11"
+why = "the owner's word, 2026-11-28: may answer"
+
+[[place]]
+name = "Minshall House"
+not_a_home = "2026-11"
+why = "the owner's word, 2026-11-28: may answer"
+
+[[place]]
+name = "Philip Jaisohn Memorial House"
+not_a_home = "2026-11"
+why = "the owner's word, 2026-11-28: may answer"
+
+[[place]]
+name = "Media Post Office"
+not_a_home = "2026-11"
+why = "the owner's word, 2026-11-28: may answer"
+
+[[place]]
+name = "Media Fire & Hook & Ladder Company No. 1"
+not_a_home = "2026-11"
+why = "the owner's word, 2026-11-28: may answer"
