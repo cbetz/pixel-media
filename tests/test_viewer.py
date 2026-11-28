@@ -741,6 +741,17 @@ def test_the_served_licence_carries_both_notices_and_names_no_person_of_this_pro
     assert '<a href="LICENSE.txt">The licence text</a>' in (VIEWER / "about.html").read_text()
 
 
+def test_the_about_page_says_how_the_style_was_made_as_the_readme_does():
+    # The README says how the pixel-art look came about (a style file trained for the town on pairs of its own
+    # renders and redraws of them made by another image model). The page a visitor reads says the same, in
+    # words that hold for the published map and for no other copy
+    page = (VIEWER / "about.html").read_text()
+    assert ("The published map&rsquo;s look comes from a style file, a small add-on model trained for this town on "
+            "pairs of the borough&rsquo;s own renders and redraws of them made by Google&rsquo;s Gemini 3 Pro Image.") in page
+    readme = (REPO_ROOT / "README.md").read_text()
+    assert "redraws of them made by Google's Gemini 3 Pro Image" in readme and "trained for this town" in readme
+
+
 def test_comments_are_true_on_this_machine_and_on_a_site():
     # A comment in a page or a script is read by anybody with "view source". While nothing was published
     # they said so, and said that a script on "the machine that serves the pages" asks SEPTA; on a site a
