@@ -1,5 +1,33 @@
 # Changelog
 
+This file holds two records.
+
+- **Pixel Media**, the port to Media Borough, Pennsylvania (the commits by `cbetz`): the short section that follows. The detail of each change is in its commit message.
+- **Pixel Philly**, the original project by Stephen Stirling (MIT licence, https://github.com/sstirling/pixel-philly): everything from "2026-11-22: map inertia" down, as it stood when the port began (commit 90ee5dd). It is that project's day-by-day record and is kept unchanged. The "I" and the "Stephen" in it, its map versions up to v18 and its Philadelphia places are that project's, not this one's, and its commands use that project's names (`PP_AREA`, `src/pixelphilly/`).
+
+## Pixel Media
+
+A release of Pixel Media is a version of the map. A published version's tiles are frozen (`scripts/26_freeze_map.py`) and are never built again; the pages, the live function and the vehicle layer's files can change around them. The code itself carries no version tags.
+
+### v1: the first published map (Nov. 26, 2026)
+
+- The whole borough in 28 frames, 8,192 by 5,120 pixels, at https://media.cbetz.com.
+- Drawn by an image model from the 3D render. Two steps follow the drawing, by rules and without a model: water the drawing lost is given back (a brook, as one line), and the trolley's rails are continued along State Street where the drawing stopped.
+- SEPTA's vehicles and the airport's weather, from one on-demand function beside static files.
+
+### Since v1 (Nov. 27 and 28, 2026): the pages, the vehicle layer and the places; the frozen tiles of v1 are not rebuilt
+
+- Viewer: pixel art stays crisp at exactly 1:1 in every window; the keyboard can no longer mirror, turn or close the map; the zoom buttons and pasted links keep the page's limits.
+- Vehicles: each direction of the railway and of the trolley lies on its own track; trains are erased under the road bridge; a bus faces the way it drives; route files and mask tiles carry a stamp, so a returning browser draws with the uploaded files; a bus that runs the trolley's route is drawn as a bus on its own route; a spur of a bus route's line is left out.
+- Places: a click on a public place, or its name in the search box, shows a thin outline and a small card (34 places: public buildings, places of worship, schools, the station, parks and burial grounds). Nothing is drawn until a visitor asks, and a home answers nothing.
+
+### The port (Nov. 24 to 26, 2026)
+
+- One commit (da5389b) holds the work of sixty local commits made on top of Pixel Philly: the borough's data, a scene for a town without Philadelphia's records, window layouts and a first-look check for the drawing, the water step, tiles and viewer for the area, and tests for all of it.
+- After it, each in a commit of its own: the brook (75c8726), the street rails (34d65ae), the on-demand live function (e645918, 116bb3a) and the script that assembles and checks the site's folder (3b1d345, 80ba81e).
+
+# Pixel Philly's changelog (the original project's record, unchanged)
+
 ## 2026-11-22: map inertia
 
 Stephen relayed a regular feature request: map inertia.

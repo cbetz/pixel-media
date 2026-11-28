@@ -26,4 +26,5 @@ Third-party code and data keep their own licenses:
   (viewer/vendor/LICENSE-openseadragon.txt)
 - render/vendor/three.module.min.js: three.js, MIT (render/vendor/LICENSE-three.txt)
 - Data from public agencies, USGS, OpenStreetMap (ODbL 1.0) and other sources,
-  and images derived from it, keep their sources' terms; see data/README.md.
+  and images derived from it, keep their sources' terms; see "Data sources and
+  credit" in README.md and the download log, data/raw/MANIFEST.json.
