@@ -127,7 +127,7 @@ Pixel Media is not affiliated with Media Borough, Delaware County or any of the 
 
 ## Licence
 
-MIT, see [`LICENSE`](LICENSE): copyright 2026 Stephen Stirling for Pixel Philly, the original work, and copyright 2026 cbetz for the changes and additions made for Pixel Media. The vendored OpenSeadragon (BSD 3-Clause) and three.js (MIT) keep their own licences, which lie next to each library. Data, and the map drawn from it, keep their sources' terms.
+MIT, see [`LICENSE`](LICENSE): copyright 2026 Stephen Stirling for Pixel Philly, the original work, and copyright 2026 cbetz for the changes and additions made for Pixel Media. The vendored OpenSeadragon (BSD 3-Clause) and three.js (MIT) keep their own licences, which lie next to each library. Data, and the map drawn from it, keep their sources' terms. [`NOTICE`](NOTICE) lists both.
 
 ## What in this repository still describes Pixel Philly
 

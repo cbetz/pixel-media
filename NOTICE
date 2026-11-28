@@ -1,0 +1,10 @@
+Pixel Media is licensed under the MIT License: see LICENSE, which carries the copyright
+notices of Pixel Philly (the original work) and of Pixel Media (the changes and additions).
+
+Third-party code and data keep their own licenses:
+- viewer/vendor/openseadragon.min.js: OpenSeadragon, BSD 3-Clause
+  (viewer/vendor/LICENSE-openseadragon.txt)
+- render/vendor/three.module.min.js: three.js, MIT (render/vendor/LICENSE-three.txt)
+- Data from public agencies, USGS, OpenStreetMap (ODbL 1.0) and other sources,
+  and images derived from it, keep their sources' terms; see "Data sources and
+  credit" in README.md and the download log, data/raw/MANIFEST.json.
