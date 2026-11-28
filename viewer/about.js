@@ -8,7 +8,8 @@
 // Everything is written as text (textContent); nothing from a file is ever
 // treated as markup. This page makes no request to any other site.
 
-import { loadMap, mapQuery } from "./mapfile.js";
+import * as mapfile from "./mapfile.js";
+import { DEFAULT_AREA, loadMap, mapQuery } from "./mapfile.js";
 import { GEOCODER, PROVIDERS } from "./geocode.js";
 
 const $ = (id) => document.getElementById(id);
@@ -24,7 +25,40 @@ if (provider) {
   if (!provider.script) $("search-answer").textContent = "Its answer is read as data; nothing the service sends is run.";
 }
 
-loadMap().then(describe);
+loadMap().then((found) => {
+  describe(found);
+  if (found) listPlaces(found);
+});
+
+// The places of this copy of the map as plain links (index.html#p=<short name>): the sure way to one
+// for a keyboard and for a phone. Only where the map page has places (viewer.js: this town's map, a
+// cut named in mapfile.js PLACES_CUTS, never the offline copy, and not with ?places=off), and from
+// the same file the map page reads. A name is written as text; a short name that is not lower-case
+// letters, digits and hyphens is left out, as the map page leaves it out of a link. (The list of cuts
+// is read through the module, as in viewer.js: an earlier mapfile.js has none, and then there is no list.)
+async function listPlaces(found) {
+  const { meta } = found;
+  const offline = document.documentElement.dataset.offline === "1" || location.protocol === "file:";
+  if (found.area !== DEFAULT_AREA || offline || new URLSearchParams(location.search).get("places") === "off"
+      || !(mapfile.PLACES_CUTS ?? new Set()).has(meta.version)) return;
+  let doc = null;
+  try {
+    const res = await fetch(`../output/${found.area}/places/${encodeURIComponent(meta.version)}/places.json`, { cache: "no-cache" });
+    if (res.ok) doc = await res.json();
+  } catch { /* no list, then */ }
+  const list = $("place-links");
+  for (const p of Array.isArray(doc?.places) ? doc.places : []) {
+    if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(p?.id ?? "") || !text(p.name)) continue;
+    const li = document.createElement("li"), a = document.createElement("a"), what = document.createElement("span");
+    a.href = `index.html${mapQuery(found)}#p=${p.id}`;
+    a.textContent = text(p.name);
+    what.className = "what";
+    what.textContent = text(p.kind);
+    li.append(a, what);
+    list.append(li);
+  }
+  if (list.children.length) $("place-links-intro").hidden = list.hidden = false;
+}
 
 function describe(found) {
   if (!found) {

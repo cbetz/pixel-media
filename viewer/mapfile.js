@@ -14,6 +14,11 @@ export const DEFAULT_AREA = "media";
 // kind a map is ("preview", "stage", "description") and the page shows that.
 export const DEFAULT_VERSION = "v1";
 export const PREVIEW_VERSIONS = ["r1", "v0-synthetic"];
+// The cuts that have a file of places (output/<area>/places/<version>/places.json,
+// scripts/36b_build_places.py), by the version their own map.json gives. The
+// map page answers from that file (places.js) and the About page lists it;
+// a cut that is not named here is never asked for one.
+export const PLACES_CUTS = new Set(["v1"]);
 
 // Credit is part of the product. Data credits come from map.json (the tile
 // builder reads them from the download log); this one line, for the project

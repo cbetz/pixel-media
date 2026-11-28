@@ -1,0 +1,26 @@
+# The owner's notes on the places that answer on the map page (scripts/36b_build_places.py reads this file
+# and lays it over the list in config/media_places.json). What stands here wins.
+# This file is kept in git with the project: write nothing here that should stay private (a remark after
+# "why", a point of a place you add). A block per place:
+#
+#   [[place]]
+#   name = "Media Theatre"              # a place of the list, by the name the list prints
+#   show_as = "The Media Theatre"       # the name as you say it (links to the place keep working)
+#   kind = "Theatre"                    # the word for what it is
+#   say = "One sentence of your own, at most 140 characters."
+#   also_called = ["playhouse"]         # other words the search finds it by, in lower case
+#   not_a_home = "2026-11"              # you have looked: nobody lives in this building (the month you looked)
+#   checked = "2026-11"                 # the month you last looked at the place
+#
+#   [[place]]
+#   name = "Ray Roche Park"
+#   hide = true                         # the place does not answer
+#   why = "a remark for the record"
+#
+#   [[place]]
+#   add = "A place the list does not have"
+#   kind = "Square"
+#   at = [-75.39196, 39.91847]          # a point on it: longitude, latitude
+#
+# A building in which open data counts dwellings answers only once its block here carries not_a_home.
+# The build refuses a word it does not know, so a typing slip cannot pass unseen.

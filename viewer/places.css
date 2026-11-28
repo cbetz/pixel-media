@@ -1,0 +1,46 @@
+/* Pixel Media viewer: the rules of places.js.
+   No page links this file: viewer.js adds it together with the code, when a
+   visitor first asks, as live.css comes with the live layers. It uses
+   viewer.css's colours and sizes of type. The one colour of its own, the
+   line's paper white, is drawn by places.js. */
+
+/* The line round a chosen building: over the map, under the vehicles; never catches the pointer */
+.places-line { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+/* The card: of the family of the vehicles' line (live.css .transit-tip: its ground, its 1 px line, its
+   corner and its shadow). What it is stands in the status line's plain type (viewer.css .status). The card
+   hangs at its place (places.js seat) and never catches the pointer: the map under it stays the map. */
+.place-card { position: absolute; left: 0; top: 0; z-index: 6; width: max-content; max-width: 260px; margin: 0;
+  padding: 6px 10px 7px; border-radius: 6px; background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); line-height: 1.3; overflow-wrap: anywhere; pointer-events: none; }
+.place-kind { margin: 0 0 1px; font-size: 0.82rem; color: var(--muted); }
+/* The name is a heading that takes the keyboard when a place is taken from the list, so that a screen reader
+   reads the card. It is nothing to press, so it shows no ring: the card that has just appeared is the sign. */
+.place-name { margin: 0; font-size: 0.95rem; font-weight: 600; letter-spacing: 0.01em; outline: none; }
+.place-line { margin: 3px 0 0; font-size: 0.82rem; color: var(--muted); }
+
+/* Line and card are unlit until the map has come to their place, then come in within 140 ms; they go at
+   once. With reduced motion they are simply there. Nothing loops. */
+.places-line, .place-card { opacity: 0; }
+.places-line.in, .place-card.in { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .places-line.in, .place-card.in { transition: opacity 140ms ease-out; }
+}
+
+/* The list under the search box: a panel of the page's own kind (the bar's ground over its blur, its line and
+   its corner; the vehicles' line's shadow). places.js hangs it under the whole bar, so the status lines stay
+   readable, and says how much room the window leaves it (--room: a phone's keyboard is counted). */
+.places-list { position: fixed; z-index: 11; max-width: 400px; max-height: min(var(--room, 100vh), 60vh); overflow-y: auto;
+  margin: 0; padding: 4px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 10px;
+  backdrop-filter: blur(6px); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
+/* A row: the name, and beside it (under it, where there is no room) what it is */
+.places-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 14px;
+  padding: 5px 9px; border-radius: 6px; cursor: pointer; }
+.places-row-kind { font-size: 0.82rem; color: var(--muted); }
+/* The row Enter would take: a soft ground and a short mark in the page's accent */
+.places-row[aria-selected="true"] { background: color-mix(in srgb, var(--line) 45%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
+/* The address search, always last, set off from the places by a hairline */
+.places-row-address:not(:first-child) { margin-top: 3px; border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; padding-top: 7px; }
+/* A phone: no taller than a quarter of the window, and rows a finger can hit */
+@media (max-width: 480px) { .places-list { max-height: min(var(--room, 100vh), 25vh); } }
+@media (pointer: coarse) { .places-row { min-height: 44px; align-items: center; } }

@@ -100,12 +100,14 @@ def main():
         sys.exit(f"{out} exists; remove it first")
     out.mkdir(parents=True)
 
-    # Viewer, with the offline flag on the <html> element
+    # Viewer, with the offline flag on the <html> element of both pages (the map page then searches no
+    # address and has no places; the About page then asks for no file of places, which this copy lacks)
     shutil.copytree(REPO_ROOT / "viewer", out / "viewer")
-    index = out / "viewer" / "index.html"
-    html = index.read_text()
-    assert '<html lang="en">' in html
-    index.write_text(html.replace('<html lang="en">', '<html lang="en" data-offline="1">', 1))
+    for page in ("index.html", "about.html"):
+        index = out / "viewer" / page
+        html = index.read_text()
+        assert '<html lang="en">' in html
+        index.write_text(html.replace('<html lang="en">', '<html lang="en" data-offline="1">', 1))
     # The hosted pages carry a GoatCounter visit counter, a remote request;
     # the offline copy promises none, so the counter is removed from both pages
     import re

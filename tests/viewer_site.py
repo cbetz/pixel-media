@@ -303,3 +303,50 @@ PIN = """() => { const pin = document.querySelector('.pin'); if (!pin) return nu
   const r = pin.getBoundingClientRect(), m = document.getElementById('map').getBoundingClientRect();
   const at = it.viewerElementToImageCoordinates(new OpenSeadragon.Point(r.left - m.left, r.top - m.top));
   return { x: parseFloat(pin.dataset.x), y: parseFloat(pin.dataset.y), screen: [r.left, r.top], under: [at.x, at.y] }; }"""
+
+
+# --- the places of the test map (viewer/places.js) ---------------------------------------------------
+# Made up here, in the form scripts/36b_build_places.py writes: three "buildings" (their own px, cell 1)
+# and three "grounds" (on a 4 px grid, no line). The hall has a notch in its right half, so a test can
+# click inside its box and beside the place; the square lies under the spot where the tests' trolley
+# stands; the theatre and the edge park are out of the opening view.
+HALL_NOTCH = (80, 50, 160, 70)        # x0, y0, x1, y1 in the hall's own box: not the hall's
+
+
+def places_doc(version: str) -> dict:
+    from pixelmedia import places as pl
+
+    def building(pid, name, kind, box, notch=None, **more):
+        x0, y0, x1, y1 = box
+        mask = np.ones((y1 - y0, x1 - x0), bool)
+        if notch:
+            mask[notch[1]:notch[3], notch[0]:notch[2]] = False
+        return {"id": pid, "name": name, "kind": kind, "group": "civic", "cell": 1, "box": list(box),
+                "at": [(x0 + x1) // 2, y0], **more, "runs": pl.runs(mask)}
+
+    def ground(pid, name, kind, box, **more):
+        x0, y0, x1, y1 = box
+        return {"id": pid, "name": name, "kind": kind, "group": "park", "cell": 4, "box": list(box),
+                "at": [(x0 + x1) // 2, (y0 + y1) // 2], **more, "outline": False,
+                "runs": pl.runs(np.ones(((y1 - y0) // 4, (x1 - x0) // 4), bool))}
+
+    return {"map_version": version, "width": COLS * CELL, "height": ROWS * CELL,
+            "note": "Made-up places of the tests' map.", "places": [
+                building("test-hall", "Test Hall", "Courthouse", (3600, 2500, 3760, 2620), HALL_NOTCH,
+                         also=["court house", "town hall"]),
+                building("test-theatre", "Test Theatre", "Theatre", (5200, 1200, 5300, 1280),
+                         line="Opened in 1927.", also=["theater"]),
+                building("first-church", "First Church", "Church", (4200, 3000, 4260, 3060)),
+                ground("test-square", "Test Square", "Square", (3460, 2780, 3580, 2860)),
+                ground("cherry-street-field", "Cherry Street Field", "Playing field", (2600, 3100, 2800, 3200),
+                       also=["sports field"]),
+                ground("edge-park", "Edge Park", "Park", (7600, 4800, 8000, 5000))]}
+
+
+def write_places(root: Path, version: str, *, name: str = "media") -> dict:
+    """The made-up places of the test map as <root>/output/<name>/places/<version>/places.json."""
+    doc = places_doc(version)
+    out = Path(root) / "output" / name / "places" / version
+    out.mkdir(parents=True)
+    (out / "places.json").write_text(json.dumps(doc, separators=(",", ":")) + "\n")
+    return doc

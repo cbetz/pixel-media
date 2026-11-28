@@ -1,0 +1,637 @@
+{
+ "about": "The public places that answer on the map page, kept by hand (src/pixelmedia/places.py, scripts/36b_build_places.py). One entry per place: 'id' is its short fixed name in links, 'kind' the word for what it is, 'also' other words the search finds it by. A building place names the scene buildings it stands on ('roots': a scene part's id without its last '-<number>', in the scene the map version was drawn from); 'without_parts' leaves parts of one of them out, 'shave' takes small teeth off where the place meets other buildings. A ground names its outline ('ground': a file of data/raw and a name in it). 'sources' says where the name was found and 'why' what was decided by hand. Homes are never listed, and the build holds back a listed building that a data source calls a home until the owner's notes (config/media_places_notes.toml) say it is none. Left out on purpose: shops, restaurants, banks and lodging; apartment buildings; water tanks, parking garages, stops, streets, squares and trails; parks and burial grounds of which nothing is drawn. 'generic_words': the plain words another word of the list may be made of.",
+ "generic_words": [
+  "african",
+  "armoury",
+  "athletic",
+  "ball",
+  "bank",
+  "baseball",
+  "basketball",
+  "building",
+  "burial",
+  "bvm",
+  "catholic",
+  "cemetery",
+  "church",
+  "court",
+  "courts",
+  "department",
+  "depot",
+  "episcopal",
+  "field",
+  "fire",
+  "firehouse",
+  "grade",
+  "graveyard",
+  "ground",
+  "hall",
+  "house",
+  "library",
+  "meeting",
+  "meetinghouse",
+  "methodist",
+  "municipal",
+  "museum",
+  "old",
+  "public",
+  "quaker",
+  "rail",
+  "railroad",
+  "school",
+  "science",
+  "soccer",
+  "sports",
+  "station",
+  "tennis",
+  "theater",
+  "town",
+  "train"
+ ],
+ "places": [
+  {
+   "id": "delaware-county-courthouse",
+   "name": "Delaware County Courthouse",
+   "kind": "Courthouse",
+   "group": "civic",
+   "also": [
+    "court house"
+   ],
+   "roots": [
+    "469933234",
+    "620274768",
+    "414551611",
+    "834486742",
+    "221355592",
+    "s860480777"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)",
+    "OpenStreetMap relation/2816554"
+   ],
+   "why": "Six scene buildings: the five the landmark file's points fall on, and the entrance block in the middle of the south-east front (s860480777), which the drawing shows as the courthouse's own front. Left out: the large government building joined to its north-west side, another building that no source names as a place."
+  },
+  {
+   "id": "media-municipal-center-borough-hall",
+   "name": "Media Municipal Center (Borough Hall)",
+   "kind": "Borough hall",
+   "group": "civic",
+   "also": [
+    "town hall",
+    "municipal building"
+   ],
+   "roots": [
+    "985826900"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)",
+    "OpenStreetMap way/576919707"
+   ],
+   "why": "One scene building: the stone building with its additions."
+  },
+  {
+   "id": "media-upper-providence-free-library",
+   "name": "Media-Upper Providence Free Library",
+   "kind": "Library",
+   "group": "civic",
+   "also": [
+    "public library"
+   ],
+   "roots": [
+    "955454186"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)",
+    "OpenStreetMap way/611283816"
+   ],
+   "why": "One scene building, free-standing."
+  },
+  {
+   "id": "delaware-county-institute-of-science",
+   "name": "Delaware County Institute of Science",
+   "kind": "Museum",
+   "group": "civic",
+   "also": [
+    "science museum"
+   ],
+   "roots": [
+    "786453187"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)",
+    "OpenStreetMap way/611279283"
+   ],
+   "why": "One scene building. The word 'Museum' follows OpenStreetMap's tag for it."
+  },
+  {
+   "id": "media-elementary-school",
+   "name": "Media Elementary School",
+   "kind": "School",
+   "group": "school",
+   "also": [
+    "grade school"
+   ],
+   "roots": [
+    "263678480",
+    "642355325",
+    "784802307",
+    "573277148",
+    "s550807436"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)",
+    "OpenStreetMap way/307080000"
+   ],
+   "why": "Five scene buildings: the three the landmark file's points fall on, and two small low blocks joined to the main building's north-west corner (573277148, s550807436), on the school's own lot by the land-use record. Left out: the free-standing shed in the yard behind."
+  },
+  {
+   "id": "media-providence-friends-school",
+   "name": "Media-Providence Friends School",
+   "kind": "School",
+   "group": "school",
+   "also": [
+    "quaker school"
+   ],
+   "roots": [
+    "658742447"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)"
+   ],
+   "why": "One scene building: the gabled brick building, the link and the second gabled building. Left out: the separate building that touches its north side under a roof of its own; no source says what it is."
+  },
+  {
+   "id": "media-theatre",
+   "name": "Media Theatre",
+   "kind": "Theatre",
+   "group": "landmark building",
+   "also": [
+    "theater"
+   ],
+   "roots": [
+    "888280220"
+   ],
+   "without_parts": {
+    "888280220": [
+     0,
+     1
+    ]
+   },
+   "sources": [
+    "the landmark file (config/media_landmarks.json)"
+   ],
+   "why": "One scene building, without its parts 0 and 1: the scene joins the tall building and a lower block at its west side into one, and no source says that the lower block is the theatre's. What answers is the tall building."
+  },
+  {
+   "id": "media-armory",
+   "name": "Media Armory",
+   "kind": "Landmark",
+   "group": "landmark building",
+   "also": [
+    "armoury"
+   ],
+   "roots": [
+    "369089412"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)"
+   ],
+   "why": "One scene building, free-standing."
+  },
+  {
+   "id": "first-national-bank-building",
+   "name": "First National Bank building",
+   "kind": "Landmark",
+   "group": "landmark building",
+   "also": [
+    "old bank"
+   ],
+   "roots": [
+    "748847409"
+   ],
+   "shave": 4,
+   "sources": [
+    "the landmark file (config/media_landmarks.json)"
+   ],
+   "why": "One scene building: the stone building under the red tile roof at the corner. Left out: the lower buildings joined to its back along the side street. 'shave': where it meets those buildings, the small teeth of the scene's stepped roof are taken off its px (px are only ever taken away)."
+  },
+  {
+   "id": "media-presbyterian-church",
+   "name": "Media Presbyterian Church",
+   "kind": "Church",
+   "group": "worship",
+   "roots": [
+    "447806091"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)",
+    "OpenStreetMap way/555769331"
+   ],
+   "why": "One scene building: the church with its steeple and the wings joined to it."
+  },
+  {
+   "id": "nativity-of-the-blessed-virgin-mary-church",
+   "name": "Nativity of the Blessed Virgin Mary Church",
+   "kind": "Church",
+   "group": "worship",
+   "also": [
+    "catholic church",
+    "bvm"
+   ],
+   "roots": [
+    "503323058"
+   ],
+   "without_parts": {
+    "503323058": [
+     1,
+     2,
+     57,
+     58,
+     59,
+     60,
+     61,
+     62,
+     63,
+     64,
+     65,
+     66,
+     67,
+     68,
+     69,
+     70,
+     71,
+     72,
+     73,
+     74,
+     75,
+     76,
+     77,
+     78,
+     79,
+     80,
+     81,
+     82
+    ]
+   },
+   "sources": [
+    "the landmark file (config/media_landmarks.json)",
+    "OpenStreetMap way/330142325"
+   ],
+   "why": "One scene building, without the parts listed under 'without_parts': the scene joins the church and a separate building beyond the nave's south end into one, and no source says that the latter is the church's. What answers is the spire, the nave and the low wing at the nave's south end."
+  },
+  {
+   "id": "christ-church-episcopal",
+   "name": "Christ Church (Episcopal)",
+   "kind": "Church",
+   "group": "worship",
+   "roots": [
+    "373808286"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)"
+   ],
+   "why": "One scene building: tower, nave, the long wing and the block joined before it. The scene's parts do not separate that block cleanly, so the place answers as a whole or not at all."
+  },
+  {
+   "id": "campbell-ame-church",
+   "name": "Campbell AME Church",
+   "kind": "Church",
+   "group": "worship",
+   "also": [
+    "african methodist episcopal church"
+   ],
+   "roots": [
+    "959558171"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)"
+   ],
+   "why": "One scene building: the gabled church. Left out: the brick building joined to its east end; no source says it is the church's."
+  },
+  {
+   "id": "minshall-house",
+   "name": "Minshall House",
+   "kind": "Historic house",
+   "group": "historic house",
+   "roots": [
+    "170281499"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)"
+   ],
+   "why": "One small scene building at the end of a row; the other buildings of the row are left out."
+  },
+  {
+   "id": "media-station-depot",
+   "name": "Media station depot",
+   "kind": "Train station",
+   "group": "station",
+   "also": [
+    "railroad station",
+    "rail station",
+    "train depot"
+   ],
+   "roots": [
+    "504189102"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)",
+    "SEPTA GTFS v202611010 (rail feed)"
+   ],
+   "why": "One scene building beside the tracks."
+  },
+  {
+   "id": "philip-jaisohn-memorial-house",
+   "name": "Philip Jaisohn Memorial House",
+   "kind": "Historic house",
+   "group": "historic house",
+   "roots": [
+    "829170179"
+   ],
+   "sources": [
+    "the landmark file (config/media_landmarks.json)"
+   ],
+   "why": "One scene building: the brick building. Left out: the wing joined to its east side, which the scene and the drawing show as a block of its own."
+  },
+  {
+   "id": "providence-friends-meeting",
+   "name": "Providence Friends Meeting",
+   "kind": "Friends meeting house",
+   "group": "worship",
+   "also": [
+    "quaker meeting",
+    "quaker meeting house",
+    "meetinghouse"
+   ],
+   "roots": [
+    "281227266",
+    "s640953177"
+   ],
+   "sources": [
+    "OpenStreetMap way/1132188295"
+   ],
+   "why": "Two scene buildings: the long building and its low east end (s640953177), which the drawing shows as its continuation."
+  },
+  {
+   "id": "media-post-office",
+   "name": "Media Post Office",
+   "kind": "Post office",
+   "group": "civic",
+   "roots": [
+    "697265999"
+   ],
+   "sources": [
+    "OpenStreetMap way/555769336"
+   ],
+   "why": "One scene building, free-standing."
+  },
+  {
+   "id": "media-fire-and-hook-and-ladder-company-no-1",
+   "name": "Media Fire & Hook & Ladder Company No. 1",
+   "kind": "Fire station",
+   "group": "civic",
+   "also": [
+    "fire house",
+    "firehouse",
+    "fire department"
+   ],
+   "roots": [
+    "142456973"
+   ],
+   "sources": [
+    "OpenStreetMap way/555795498"
+   ],
+   "why": "One scene building, free-standing."
+  },
+  {
+   "id": "first-baptist-church-of-media",
+   "name": "First Baptist Church of Media",
+   "kind": "Church",
+   "group": "worship",
+   "roots": [
+    "119841267"
+   ],
+   "sources": [
+    "OpenStreetMap way/678812942"
+   ],
+   "why": "One scene building: the church. Left out: the two flat-roofed blocks joined to its east end; no source says they are the church's."
+  },
+  {
+   "id": "south-media-fire-company",
+   "name": "South Media Fire Company",
+   "kind": "Fire station",
+   "group": "civic",
+   "also": [
+    "fire house",
+    "firehouse",
+    "fire department"
+   ],
+   "roots": [
+    "269672381"
+   ],
+   "sources": [
+    "OpenStreetMap way/771938278"
+   ],
+   "why": "One scene building, free-standing."
+  },
+  {
+   "id": "john-k-barrall-community-park",
+   "name": "John K. Barrall Community Park",
+   "kind": "Park",
+   "group": "park",
+   "also": [
+    "ball field",
+    "baseball field"
+   ],
+   "ground": {
+    "file": "media_borough_parks.geojson",
+    "name": "John K. Barrall Community Park"
+   },
+   "sources": [
+    "PAD-US 4.1",
+    "OpenStreetMap way/307080071"
+   ],
+   "why": "Open data draws two ball fields and two tennis courts in it: hence the other words. 'tennis courts' is not among them: typed letter by letter, 'court' on the way to 'courthouse' would list this park."
+  },
+  {
+   "id": "5th-and-broomall-street-park",
+   "name": "5th and Broomall Street Park",
+   "kind": "Park",
+   "group": "park",
+   "ground": {
+    "file": "media_borough_parks.geojson",
+    "name": "5th and Broomall Street Park"
+   },
+   "sources": [
+    "PAD-US 4.1"
+   ]
+  },
+  {
+   "id": "media-tot-lot",
+   "name": "Media Tot Lot",
+   "kind": "Playground",
+   "group": "park",
+   "ground": {
+    "file": "media_borough_parks.geojson",
+    "name": "Media Tot Lot"
+   },
+   "sources": [
+    "PAD-US 4.1"
+   ]
+  },
+  {
+   "id": "cherry-street-field",
+   "name": "Cherry Street Field",
+   "kind": "Playing field",
+   "group": "park",
+   "also": [
+    "sports field",
+    "athletic field"
+   ],
+   "ground": {
+    "file": "media_borough_parks.geojson",
+    "name": "Cherry Street Field"
+   },
+   "sources": [
+    "PAD-US 4.1",
+    "OpenStreetMap way/576919206"
+   ],
+   "why": "About half of it lies past drawn ground."
+  },
+  {
+   "id": "glen-providence-park",
+   "name": "Glen Providence Park",
+   "kind": "Park",
+   "group": "park",
+   "ground": {
+    "file": "media_borough_parks.geojson",
+    "name": "Glen Providence Park"
+   },
+   "sources": [
+    "PAD-US 4.1",
+    "OpenStreetMap way/475976364"
+   ],
+   "why": "About a quarter of it lies past drawn ground."
+  },
+  {
+   "id": "gouley-park",
+   "name": "Gouley Park",
+   "kind": "Park",
+   "group": "park",
+   "also": [
+    "soccer field"
+   ],
+   "ground": {
+    "file": "media_borough_parks.geojson",
+    "name": "Gouley Park"
+   },
+   "sources": [
+    "PAD-US 4.1",
+    "OpenStreetMap way/465334261"
+   ],
+   "why": "About a quarter of it lies past drawn ground. Open data draws a soccer field in it."
+  },
+  {
+   "id": "houtman-park",
+   "name": "Houtman Park",
+   "kind": "Park",
+   "group": "park",
+   "ground": {
+    "file": "media_borough_parks.geojson",
+    "name": "Houtman Park"
+   },
+   "sources": [
+    "PAD-US 4.1",
+    "OpenStreetMap way/477127587"
+   ]
+  },
+  {
+   "id": "morris-sopovitz-park",
+   "name": "Morris Sopovitz Park",
+   "kind": "Park",
+   "group": "park",
+   "ground": {
+    "file": "media_borough_parks.geojson",
+    "name": "Morris Sopovitz Park"
+   },
+   "sources": [
+    "PAD-US 4.1",
+    "OpenStreetMap way/465316702"
+   ],
+   "why": "Mostly past drawn ground. Open data draws a basketball court in it; 'basketball court' is not among the other words, for the reason given at John K. Barrall Community Park."
+  },
+  {
+   "id": "philip-green-park",
+   "name": "Philip Green Park",
+   "kind": "Park",
+   "group": "park",
+   "ground": {
+    "file": "media_borough_parks.geojson",
+    "name": "Philip Green Park"
+   },
+   "sources": [
+    "PAD-US 4.1"
+   ]
+  },
+  {
+   "id": "ray-roche-park",
+   "name": "Ray Roche Park",
+   "kind": "Park",
+   "group": "park",
+   "ground": {
+    "file": "media_borough_parks.geojson",
+    "name": "Ray Roche Park"
+   },
+   "sources": [
+    "PAD-US 4.1"
+   ]
+  },
+  {
+   "id": "providence-friends-cemetery",
+   "name": "Providence Friends Cemetery",
+   "kind": "Burial ground",
+   "group": "cemetery",
+   "also": [
+    "graveyard",
+    "quaker burial ground"
+   ],
+   "ground": {
+    "file": "media_borough_parks_osm.geojson",
+    "name": "Providence Friends Cemetery"
+   },
+   "sources": [
+    "OpenStreetMap way/1040226630"
+   ]
+  },
+  {
+   "id": "sandy-bank-burial-ground",
+   "name": "Sandy Bank Burial Ground",
+   "kind": "Burial ground",
+   "group": "cemetery",
+   "also": [
+    "cemetery",
+    "graveyard"
+   ],
+   "ground": {
+    "file": "media_borough_parks_osm.geojson",
+    "name": "Sandy Bank Burial Ground"
+   },
+   "sources": [
+    "OpenStreetMap way/1040226631"
+   ]
+  },
+  {
+   "id": "scott-lowrie-playground",
+   "name": "Scott-Lowrie Playground",
+   "kind": "Playground",
+   "group": "park",
+   "ground": {
+    "file": "media_borough_parks_osm.geojson",
+    "name": "Scott-Lowrie Playground"
+   },
+   "sources": [
+    "OpenStreetMap way/1360189362"
+   ]
+  }
+ ]
+}

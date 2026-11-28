@@ -95,6 +95,23 @@ def stamp_layers(root):
     return found
 
 
+def record_places(p, **checks):
+    """The record scripts/36b_build_places.py writes beside its file (places_build.json): the sha256 of the
+    file, of the list and of the notes as they are now, and that every check held (or, with `checks`, not)."""
+    import hashlib
+
+    p.places.with_name("places_build.json").write_text(json.dumps({
+        "places_json": {"sha256": hashlib.sha256(p.places.read_bytes()).hexdigest()},
+        "inputs": {"list_sha256": hashlib.sha256((p.folder / "places_list.json").read_bytes()).hexdigest(), "notes_sha256": None},
+        "checks": {"px_on_which_two_places_answer": 0, "px_of_any_place_past_drawn_ground": 0, **checks}}))
+
+
+def _places(p, change):
+    """A places file changed AND built anew, as its record says: what the site script's own reading must find."""
+    rewrite(p.places, change)
+    record_places(p)
+
+
 def make_project(folder):
     """What a project holds when a site is put together, in `folder`: root/output/ with the finished cut
     (frozen), its masks, the routes and sprites, and, as on a machine where the feed has run, a live file
@@ -113,6 +130,14 @@ def make_project(folder):
         "tests/test_viewer.py write_layers(root, cuts) wrote no building mask for the cut it was given"
     stamp_layers(root)
     freeze_now(root)
+    # The cut's places (the viewer tests' made-up ones), and the list kept by hand that names them: the
+    # project's own list (config/media_places.json) names the real town's, which this map does not have
+    places = vs.write_places(root, VERSION, name=AREA)
+    (folder / "places_list.json").write_text(json.dumps({"places": [
+        {"id": q["id"], "name": q["name"], "kind": q["kind"], "group": q["group"],
+         **({"roots": ["1"]} if q["cell"] == 1 else {"ground": {"file": "parks.geojson", "name": q["name"]}})}
+        for q in places["places"]]}))
+    record_places(SimpleNamespace(folder=folder, places=root / "output" / AREA / "places" / VERSION / "places.json"))
     shutil.copytree(VIEWER, folder / "viewer")
     js = folder / "viewer" / "viewer.js"
     text, n = CUTS_LINE.subn(f'const TRANSIT_CUTS = new Map([["{VERSION}", {{ trees: false }}]]);', js.read_text())
@@ -122,7 +147,8 @@ def make_project(folder):
     (folder / "worker" / "site-live.js").write_text(FUNCTION)
     (folder / "worker" / "site-routes.json").write_text(ROUTES)
     return SimpleNamespace(folder=folder, root=root, viewer=folder / "viewer", worker=folder / "worker", tiles=tiles,
-                           overlay=root / "output" / AREA / "overlays" / VERSION, transit=root / "output" / AREA / "transit")
+                           overlay=root / "output" / AREA / "overlays" / VERSION, transit=root / "output" / AREA / "transit",
+                           places=root / "output" / AREA / "places" / VERSION / "places.json")
 
 
 @pytest.fixture(scope="module")
@@ -139,14 +165,16 @@ def planted(project, tmp_path):
     return SimpleNamespace(folder=f, root=f / "root", viewer=f / "viewer", worker=f / "worker",
                            tiles=f / "root" / "output" / AREA / "tiles" / VERSION,
                            overlay=f / "root" / "output" / AREA / "overlays" / VERSION,
-                           transit=f / "root" / "output" / AREA / "transit")
+                           transit=f / "root" / "output" / AREA / "transit",
+                           places=f / "root" / "output" / AREA / "places" / VERSION / "places.json")
 
 
 def run(p, out, *, version=VERSION, site=SITE, check=False, extra=()):
     """The script as the command line runs it. Returns the report it wrote beside the folder; SystemExit
     where it refuses or the check finds something."""
     build.main(["--version", version, "--site-url", site, "--check" if check else "--out", str(out),
-                "--root", str(p.root), "--viewer", str(p.viewer), "--worker", str(p.worker), *extra])
+                "--root", str(p.root), "--viewer", str(p.viewer), "--worker", str(p.worker),
+                "--places-list", str(p.folder / "places_list.json"), "--places-notes", str(p.folder / "no_notes.toml"), *extra])
     return json.loads(out.with_name(out.name + ".check.json").read_text())
 
 
@@ -185,15 +213,19 @@ def test_the_site_is_the_fixed_list_and_nothing_else(assembled, project):
     transit = [f"output/{AREA}/transit/{f}" for f in ["sprites.json", "sprites.png", f"{tv.GTFS}/routes.json"]
                + [f"{tv.GTFS}/routes/{r}.json" for r in tv.ROUTES]]
     viewer = [f"viewer/{f}" for f in build.VIEWER_FILES + build.SITE_IMAGES]
+    places = [f"output/{AREA}/places/{VERSION}/places.json"]
     host = ["_headers", "_redirects", "_routes.json", "_worker.js", "index.html", "404.html", "robots.txt", "LICENSE.txt",
             "favicon.ico"]
-    assert files_in(out) == sorted(tiles + masks + transit + viewer + host) == report["files"]
+    assert files_in(out) == sorted(tiles + masks + transit + places + viewer + host) == report["files"]
+    # The places are the project's file byte for byte, and the report says how many there are
+    assert (out / places[0]).read_bytes() == project.places.read_bytes()
+    assert report["looked_at"]["places"]["places"] == len(json.loads(project.places.read_text())["places"]) == 6
     assert len(tiles) == 228 and len(masks) == 213 and meta["width"] == vs.WIDTH
     # Never: a live file (the project has one), a hidden file, a link, a folder that holds no file of the list
     assert (project.root / "output" / "live" / "weather.json").exists() and not (out / "output" / "live").exists()
     assert not [p for p in out.rglob("*") if p.name.startswith(".") or p.is_symlink()]
     assert sorted(p.name for p in (out / "output").iterdir()) == [AREA]
-    assert sorted(p.name for p in (out / "output" / AREA).iterdir()) == ["overlays", "tiles", "transit"]
+    assert sorted(p.name for p in (out / "output" / AREA).iterdir()) == ["overlays", "places", "tiles", "transit"]
     # Copies are the sources byte for byte, the function among them; the tiles hash to the frozen manifest
     # by the freeze tool's own method, in the copy
     for rel, source in [("_worker.js", project.worker / "site-live.js"), ("_routes.json", project.worker / "site-routes.json"),
@@ -345,7 +377,9 @@ def test_what_the_project_has_and_no_page_asks_for_is_left_out_and_named(planted
         assert gone not in names, gone
     assert report["left_out"] == ["viewer/.DS_Store (hidden)",
                                   f"output/{AREA}/overlays/{VERSION}/occlusion.dzi (no page asks for it)",
-                                  f"output/{AREA}/transit/v202501010/routes.json (no page asks for it)"]
+                                  f"output/{AREA}/transit/v202501010/routes.json (no page asks for it)",
+                                  # the record of the places' build: read by this script, not part of a site
+                                  f"output/{AREA}/places/{VERSION}/places_build.json (no page asks for it)"]
 
 
 # --- what is refused, before anything is written --------------------------------------------------------
@@ -446,6 +480,37 @@ REFUSED = {
     "a page that carries link-preview tags already": (_tags_already, {}, "carries such tags already"),
     "the function is missing": (lambda p: (p.worker / "site-live.js").unlink(), {}, "the function that answers the two live addresses"),
     "the function would run for every address": (_wildcard_routes, {}, "every other address must stay a free static file"),
+    # The places (scripts/36b_build_places.py): the file the pages name must be there, be this cut's, hold only
+    # what its contract names and no text a site may not show, and no name that the list kept by hand lacks
+    "no places for a cut whose places the pages name": (lambda p: p.places.unlink(), {}, r"places\.json cannot be read .*build them"),
+    "the places of another cut": (lambda p: _places(p, lambda d: d.update(map_version="t4-tracks")), {}, "it is for version 't4-tracks'"),
+    "places for a canvas of another size": (lambda p: _places(p, lambda d: d.update(width=4096)), {}, "on a canvas of 4096 x 5120 px"),
+    "a place with a key that the contract does not name": (lambda p: _places(p, lambda d: d["places"][0].update(phone="x")), {},
+                                                         r"place_keys_outside_the_contract: \['phone'\]"),
+    "a place whose name the list kept by hand does not have": (lambda p: _places(p, lambda d: d["places"][0].update(name="Somebody's House")), {},
+                                                            r"names that stand neither in the list kept by hand nor in the owner's notes: \[\"Somebody's House\"\]"),
+    "an address in a place's sentence": (lambda p: _places(p, lambda d: d["places"][1].update(line="Find it at 12 Olive Street.")), {},
+                                         "holds a house number with a street word"),
+    "a word the pages may not carry in a place's kind": (lambda p: _places(p, lambda d: d["places"][0].update(kind="City Hall")), {},
+                                                         "which the site's pages may not carry"),
+    "a place whose px lie past the canvas": (lambda p: _places(p, lambda d: d["places"][0].update(box=[9000, 0, 9160, 120])), {},
+                                             "its places cannot be read"),
+    "two places on the same px": (lambda p: _places(p, lambda d: d["places"][2].update(box=[3600, 2500, 3660, 2560])), {},
+                                  "two places answer on"),
+    "a places file that is no list of places": (lambda p: (p.places.write_text("[]"), record_places(p)), {}, "not a file of places"),
+    # ... and the file must be the one its build wrote, from the list and the notes as they are now: the build
+    # (scripts/36b_build_places.py) is where the px are held to the scene, a hidden place is left out and a
+    # building that a data source calls a home is held back
+    "places edited since their build": (lambda p: rewrite(p.places, lambda d: d["places"][0].update(kind="Town hall")), {},
+                                        r"changed since its build: places\.json itself\. Build the places again"),
+    "a list that changed since the places were built": (lambda p: (p.folder / "places_list.json").write_text((p.folder / "places_list.json").read_text() + "\n"), {},
+                                                        "changed since its build: the list kept by hand"),
+    "notes written since the places were built": (lambda p: (p.folder / "no_notes.toml").write_text('[[place]]\nname = "Edge Park"\nhide = true\n'), {},
+                                                  "changed since its build: the owner's notes"),
+    "places without the record of their build": (lambda p: p.places.with_name("places_build.json").unlink(), {},
+                                                 r"the record of its build, places_build\.json beside it, cannot be read"),
+    "places whose record says a check did not hold": (lambda p: record_places(p, px_of_any_place_past_drawn_ground=12), {},
+                                                      "the record of its build does not say that every check held"),
     "a version that is not the pages' default": (lambda p: shutil.copytree(p.tiles, p.tiles.with_name("t9")), {"version": "t9"}, "the pages open version v1"),
     "an address that is not https": (lambda p: None, {"site": "http://map.example.org"}, "is not the address of a site"),
     "an address with a path": (lambda p: None, {"site": "https://example.org/map"}, "is not the address of a site"),
@@ -800,11 +865,28 @@ IN_FOLDER = {
                                     [r"occlusion\.json: not the bytes it should have", r"occlusion\.json: carries the stamp 0123456789abcdef, and the 212 mask tiles beside it hash to [0-9a-f]{16}"]),
     "a description without its stamp": (lambda s: rewrite(s / "output" / AREA / "transit" / tv.GTFS / "routes.json", lambda d: d.pop("stamp")),
                                         [r"routes\.json: not the bytes it should have", r"routes\.json: carries no stamp of its route files"]),
+    # The places, in a folder made earlier: the file is held to the project's, and read again where it lies
+    "a place renamed in the folder": (lambda s: rewrite(s / "output" / AREA / "places" / VERSION / "places.json",
+                                                         lambda d: d["places"][0].update(name="Somebody's House")),
+                                      [r"places/v1/places\.json: not the bytes it should have",
+                                       r"places/v1/places\.json: names that stand neither in the list kept by hand nor in the owner's notes"]),
+    "the places taken out of the folder": (lambda s: (s / "output" / AREA / "places" / VERSION / "places.json").unlink(),
+                                           [r"places/v1/places\.json: missing", r"places/v1/places\.json: cannot be read",
+                                            r"_headers: the rule for /output/media/places/v1/places\.json applies to no file of the folder",
+                                            r"places\.json: .* asks for it, and it is neither a file of the folder nor a live address"]),
+    "the places of another version beside them": (lambda s: _copy_to(s / "output" / AREA / "places" / VERSION / "places.json",
+                                                                    s / "output" / AREA / "places" / "v0" / "places.json"),
+                                                  [r"places/v0/places\.json: another cut or another map"]),
     # Round VR4: a file the stamp stands for is not there at all. It is found as missing, and the stamp says so of itself
     "a route file taken out": (lambda s: (s / "output" / AREA / "transit" / tv.GTFS / "routes" / "D1.json").unlink(),
                                [r"routes/D1\.json: missing",
                                 r"routes\.json: carries the stamp [0-9a-f]{16}, and the 3 route files beside it are not all there: a file was changed or put there after the build"]),
 }
+
+
+def _copy_to(source, target):
+    target.parent.mkdir(parents=True)
+    shutil.copyfile(source, target)
 
 
 @pytest.mark.parametrize("case", IN_FOLDER)
@@ -1077,7 +1159,9 @@ def test_the_hosts_files(assembled, project, tmp_path):
     # Not indexed unless told: every static answer says so, in a header, and that header alone says it.
     # Robots may fetch the pages (a robot that is asked to stay out never reads the header), all but the
     # two live addresses (test_what_robots_are_told_with_each_setting reads the file as a robot does)
-    assert rules["/*"] == ["Referrer-Policy: no-referrer", "X-Robots-Tag: noindex"] and len(rules) == 8
+    # The places: small, and the pages ask the server about the file whenever they read it
+    assert rules[f"/output/{AREA}/places/{VERSION}/places.json"] == ["Cache-Control: public, max-age=300"]
+    assert rules["/*"] == ["Referrer-Policy: no-referrer", "X-Robots-Tag: noindex"] and len(rules) == 9
     assert (out / "robots.txt").read_text() == ROBOTS_TXT
     # No rule for the two live addresses (the function sets its own headers; a rule would do nothing), and
     # no path is given a lifetime twice: what each file of the folder would be sent with
@@ -1400,7 +1484,9 @@ def test_the_assembled_site_in_a_browser_asks_only_for_what_the_check_counted(as
 
     out = assembled.out
     counted = {path for _, path in build.page_addresses(out, build.plan(VERSION, SITE, root=assembled.project.root, viewer=assembled.project.viewer,
-                                                                        worker=assembled.project.worker))}
+                                                                        worker=assembled.project.worker,
+                                                                        places_list=assembled.project.folder / "places_list.json",
+                                                                        places_notes=assembled.project.folder / "no_notes.toml"))}
     files = {"/" + f for f in files_in(out)}
     with vs.serve(out) as base, sync_playwright() as p:
         browser = vs.launch(p)
@@ -1424,6 +1510,10 @@ def test_the_assembled_site_in_a_browser_asks_only_for_what_the_check_counted(as
         assert page.locator("#kind").is_hidden() and page.locator("#note").is_hidden()          # no badge beside the title
         assert page.locator("#transit-status").inner_text().startswith("One SEPTA vehicle on the map; updated at ")
         assert page.evaluate("document.querySelector('link[rel=canonical]').href") == f"{SITE}/viewer/"
+        # A place answers from the folder's own file of places (the hall of the test map, clear of the trolley)
+        page.mouse.click(*tv._on_screen(3640, 2560, at=tv.START, z=0.5))
+        page.wait_for_function("document.querySelector('.place-card:not([hidden]) .place-name')?.textContent === 'Test Hall'")
+        page.keyboard.press("Escape")
         page.click("#zoom-in")
         page.wait_for_function(f"({vs.VIEW})().z > 0.79")
         vs.wait_for_map(page)

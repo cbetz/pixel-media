@@ -18,6 +18,8 @@ keeps the repository's layout, viewer/ and output/ side by side:
     output/<map>/tiles/<v>/      map.json, map.dzi and every tile the pyramid has
     output/<map>/overlays/<v>/   the building masks the vehicle layer hides vehicles behind
     output/<map>/transit/        route shapes of the timetable release the pages name, and the sprites
+    output/<map>/places/<v>/     places.json, the public places the map page answers from, where the
+                                 pages name the version's places (viewer/mapfile.js PLACES_CUTS)
     _worker.js, _routes.json     the host's function for the two live addresses, and the list of
                                  addresses it runs for (worker/site-live.js, worker/site-routes.json)
     _headers, _redirects         cache lifetimes, and whether robots may index; "/" leads to /viewer/
@@ -114,6 +116,8 @@ CACHE LIFETIMES (_headers), and why:
     transit/                 1 hour: changes with the timetable, a few times a year. The route files
                              are asked for as <file>?v=<stamp>, the stamp routes.json carries of them;
                              the sprites carry none.
+    places.json              5 minutes, and the pages ask the server about it whenever they read it
+                             (places.js, about.js: cache "no-cache").
     viewer/                  5 minutes: no file name carries a version, and a long life would let a
                              browser run old and new scripts side by side after a change.
     everything else          the host's own default (asked again every time).
@@ -198,7 +202,7 @@ from pixelmedia.projection import REPO_ROOT
 VIEWER_FILES = (
     "index.html", "about.html", "viewer.css", "about.css", "live.css",
     "viewer.js", "mapfile.js", "projection.js", "geocode.js", "inertia.js", "about.js",
-    "transit.js", "transit_core.js", "weather.js",
+    "transit.js", "transit_core.js", "weather.js", "places.js", "places.css",
     "LICENSE.txt", "vendor/openseadragon.min.js", "vendor/LICENSE-openseadragon.txt",
 )
 # ... and the three images the pages link, which are cut from the published version and never
@@ -251,6 +255,10 @@ PICTURE_SUFFIXES = {".webp", ".png", ".jpg", ".jpeg", ".ico", ".gif"}
 # reads like one in places; tests/test_viewer.py makes the same exception), whose bytes are held to
 # the repository's copy like every other file's.
 EMAIL_LIKE_ALLOWED = {"viewer/vendor/openseadragon.min.js"}
+# The list of places kept by hand and the owner's notes on it (pixelmedia.places): a site is given no
+# name of a place that does not stand in one of the two
+PLACES_LIST = REPO_ROOT / "config" / "media_places.json"
+PLACES_NOTES = REPO_ROOT / "config" / "media_places_notes.toml"
 
 EMAIL_LIKE = re.compile(r"[\w.+-]+@[\w-]+\.[a-z]{2,}")
 # A path of a machine. The first seven shapes are a finding wherever they stand. The others, a home written
@@ -308,6 +316,7 @@ def page_facts(viewer):
         "version": const(r'^export const DEFAULT_VERSION = "([^"]*)";', "mapfile.js"),
         "previews": re.findall(r'"([^"]+)"', const(r"^export const PREVIEW_VERSIONS = \[(.*)\];", "mapfile.js")),
         "transit_cuts": {name: trees == "true" for name, trees in re.findall(r'\["([^"]+)", \{ trees: (\w+) \}\]', cuts)},
+        "places_cuts": re.findall(r'"([^"]+)"', const(r"^export const PLACES_CUTS = new Set\(\[(.*)\]\);$", "mapfile.js")),
         "gtfs": const(r'^export const GTFS_RELEASE = "([^"]*)";', "transit.js"),
         "live": ["/output/live/vehicles.json", "/output/live/weather.json"],
     }
@@ -326,6 +335,76 @@ def site_address(text):
 
 
 # --- the tiles a pyramid has ------------------------------------------------------------------------
+
+def place_names(listing, notes):
+    """The names a site's places may have: the hand-kept list's, and what the owner's notes call a place
+    or add (pixelmedia.places read_list, read_notes). Refused when either file cannot be read as what it is."""
+    from pixelmedia import places as pl
+
+    try:
+        names = {q["name"] for q in pl.read_list(listing)["places"]}
+        if notes is not None and Path(notes).exists():
+            blocks = pl.read_notes(notes, names, FORBIDDEN_IN_PAGES, "2099-12")
+            names |= {b["show_as"] for b in blocks["by_name"].values() if "show_as" in b} | {b["add"] for b in blocks["adds"]}
+    except pl.Refused as e:
+        raise Refused(f"the list of places or the owner's notes: {e}")
+    return names
+
+
+def places_stale(places_dir, listing, notes):
+    """Why a cut's places.json is not to be trusted as it lies (None: it is the file its build wrote, from
+    the list and the notes as they are now). scripts/36b_build_places.py is where the px are held to the
+    scene, where a place the notes hide is left out and where a listed building that a data source calls
+    a home is held back; it writes the sha256 of its file, of the list and of the notes beside the file
+    (places_build.json). A file edited since, or built before the list or the notes last changed, has not
+    been through those checks."""
+    from pixelmedia import places as pl
+
+    try:
+        record = json.loads((places_dir / "places_build.json").read_text())
+        said, checks = record["inputs"], record["checks"]
+        built = record["places_json"]["sha256"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return f"the record of its build, places_build.json beside it, cannot be read ({type(e).__name__})"
+    if not isinstance(checks, dict) or not checks or pl.failed(checks):
+        return "the record of its build does not say that every check held"
+    changed = [what for what, same in (
+        ("places.json itself", built == sha(places_dir / "places.json")),
+        ("the list kept by hand", said.get("list_sha256") == sha(Path(listing))),
+        ("the owner's notes", said.get("notes_sha256") == (sha(Path(notes)) if notes is not None and Path(notes).exists() else None)),
+    ) if not same]
+    return f"changed since its build: {', '.join(changed)}" if changed else None
+
+
+def places_faults(doc, meta, version, names):
+    """What is wrong with a cut's file of places, as plain sentences (none: it may go up): it is this
+    cut's and this canvas's, it has no key but the named ones, its px lie on the canvas and no two
+    places answer on one px, none of its texts holds an address, something like an e-mail address, a
+    web address or a telephone number, or a word the pages may not carry, and every name in it stands
+    in the list kept by hand or in the owner's notes. (Which px are whose building is checked where
+    the scene is: scripts/36b_build_places.py.)"""
+    from pixelmedia import places as pl
+
+    if not isinstance(doc, dict) or not isinstance(doc.get("places"), list) or not all(isinstance(q, dict) for q in doc["places"]):
+        return ["not a file of places"]
+    out = []
+    if doc.get("map_version") != version or (doc.get("width"), doc.get("height")) != (meta["width"], meta["height"]):
+        out.append(f"it is for version {doc.get('map_version')!r} on a canvas of {doc.get('width')} x {doc.get('height')} px, "
+                   f"not for {version} on {meta['width']} x {meta['height']}")
+    try:
+        out += [f"{what}: {found}" for what, found in pl.failed(pl.check_words(doc, FORBIDDEN_IN_PAGES)).items()]
+        if out:
+            return out
+        twice = pl.answer_map(doc)[1]
+        if twice:
+            out.append(f"two places answer on {twice:,} px")
+    except (ValueError, KeyError, TypeError, IndexError) as e:
+        return out + [f"its places cannot be read ({type(e).__name__}: {e})"]
+    strangers = sorted(q["name"] for q in doc["places"] if q["name"] not in names)
+    if strangers:
+        out.append(f"names that stand neither in the list kept by hand nor in the owner's notes: {strangers}")
+    return out
+
 
 def pyramid_tiles(width, height, tile, levels=None):
     """["<level>/<col>_<row>"] for every tile of a Deep Zoom pyramid of this size: level L is the
@@ -362,7 +441,7 @@ def sha(path_or_bytes):
 
 # --- the plan: every file of the site, and where its bytes come from --------------------------------
 
-def plan(version, site_url, *, root, viewer, worker, index=False):
+def plan(version, site_url, *, root, viewer, worker, index=False, places_list=PLACES_LIST, places_notes=PLACES_NOTES):
     """Everything about the site that needs no writing: {"files": {path in the site: a source file
     (Path) or its bytes}, ...}. Raises Refused where the site must not be made (the module
     docstring lists the cases)."""
@@ -498,6 +577,29 @@ def plan(version, site_url, *, root, viewer, worker, index=False):
     for name in want:
         files[f"output/{area}/transit/{name}"] = transit / name
 
+    # --- the places the map page answers from, where the pages name this cut's (mapfile.js PLACES_CUTS)
+    places, names = None, None
+    places_dir = root / "output" / area / "places" / version
+    if version in facts["places_cuts"]:
+        try:
+            places = json.loads((places_dir / "places.json").read_bytes())
+        except (OSError, ValueError) as e:
+            raise Refused(f"{places_dir / 'places.json'} cannot be read ({type(e).__name__}): the pages name the places "
+                          f"of {version} (viewer/mapfile.js PLACES_CUTS); build them (scripts/36b_build_places.py "
+                          f"--version {version})")
+        stale = places_stale(places_dir, places_list, places_notes)
+        if stale:
+            raise Refused(f"{places_dir / 'places.json'}: {stale}. Build the places again "
+                          f"(scripts/36b_build_places.py --version {version})")
+        names = place_names(places_list, places_notes)
+        faults = places_faults(places, meta, version, names)
+        if faults:
+            raise Refused(f"{places_dir / 'places.json'}: " + "; ".join(faults))
+        files[f"output/{area}/places/{version}/places.json"] = places_dir / "places.json"
+    if places_dir.is_dir():
+        left_out += [f"output/{area}/places/{version}/{f} (no page asks for it)" for f in listed(places_dir)
+                     if places is None or f != "places.json"]
+
     # --- the host's function and its routes file, byte for byte as they are tested (tests/test_site_live.py)
     for source, name in HOST_FUNCTION:
         if not (worker / source).is_file():
@@ -519,7 +621,7 @@ def plan(version, site_url, *, root, viewer, worker, index=False):
     for page in PAGES:
         files[f"viewer/{page}"] = with_link_tags((viewer / page).read_text(), page, site, images.SOCIAL_ALT,
                                                  images.SOCIAL_SIZE).encode()
-    files["_headers"] = headers_file(area, version, site, index).encode()
+    files["_headers"] = headers_file(area, version, site, index, places is not None).encode()
     files["_redirects"] = REDIRECTS.encode()
     files["robots.txt"] = robots_file(facts["live"]).encode()
     files["index.html"] = front_door(site).encode()
@@ -529,7 +631,7 @@ def plan(version, site_url, *, root, viewer, worker, index=False):
     files["LICENSE.txt"] = root_licence(licence).encode()
     files["favicon.ico"] = files["viewer/favicon.ico"]
     return {"site": site, "version": version, "area": area, "index": index, "facts": facts, "meta": meta, "mask": mask,
-            "routes": ids, "stamp": stamp, "files": files, "left_out": left_out, "frozen": str(frozen),
+            "routes": ids, "stamp": stamp, "places": places, "place_names": names, "files": files, "left_out": left_out, "frozen": str(frozen),
             "tree_sha256": tree, "frozen_counts": counts, "root": root, "viewer": viewer, "worker": worker}
 
 
@@ -588,7 +690,7 @@ def html_text(text):
     return text.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def headers_file(area, version, site, index):
+def headers_file(area, version, site, index, places=False):
     """_headers: the cache lifetimes of the module docstring, one Cache-Control rule a path, and
     whether robots may index (the module docstring: ROBOTS). Not indexed (the default): every
     static answer says "X-Robots-Tag: noindex", and that header alone says it: robots.txt lets
@@ -603,6 +705,7 @@ def headers_file(area, version, site, index):
         (f"{base}/tiles/{version}/map.dzi", [f"Cache-Control: {SHORT}", "Content-Type: application/xml"]),
         (f"{base}/overlays/{version}/occlusion.json", [f"Cache-Control: {SHORT}"]),
         (f"{base}/transit/*", [f"Cache-Control: {HOUR}"]),
+        *([(f"{base}/places/{version}/places.json", [f"Cache-Control: {SHORT}"])] if places else []),
         ("/viewer/*", [f"Cache-Control: {SHORT}"]),
         ("/*", ["Referrer-Policy: no-referrer"] + ([] if index else ["X-Robots-Tag: noindex"])),
     ]
@@ -854,6 +957,7 @@ def page_addresses(folder, p):
     for ref in (["live.css", "about.html", "index.html", f"{tiles}map.json", f"{tiles}map.dzi",
                  f"{overlay}occlusion.json", f"{transit}sprites.json", f"{transit}sprites.png",
                  f"{transit}{facts['gtfs']}/routes.json", "../output/live/vehicles.json", "../output/live/weather.json"]
+                + (["places.css", f"../output/{area}/places/{version}/places.json"] if p["places"] is not None else [])
                 + [f"{transit}{facts['gtfs']}/routes/{r}.json" for r in p["routes"]]
                 + [f"{tiles}map_files/{t}.webp" for t in pyramid_tiles(meta["width"], meta["height"], meta["tile_size"])]
                 + [f"{overlay}occlusion_files/{t}.png"
@@ -975,7 +1079,7 @@ def check(folder, p):
                             "served in its place and never changes")
         elif hidden(rel):
             findings.append(f"{rel}: a hidden file")
-        elif (cut := re.match(r"output/([^/]+)/(?:tiles|overlays)/([^/]+)/", rel)) and cut.groups() != (area, version):
+        elif (cut := re.match(r"output/([^/]+)/(?:tiles|overlays|places)/([^/]+)/", rel)) and cut.groups() != (area, version):
             findings.append(f"{rel}: another cut or another map: a site holds the published version only")
         else:
             findings.append(f"{rel}: not on the list of the site's files")
@@ -1009,6 +1113,18 @@ def check(folder, p):
     # of this folder (the module docstring: THE STAMPS)
     found, notes["stamps"] = stamps(folder, p)
     findings += found
+
+    # ... and the file of places, read again in the copy (plan read the project's)
+    if p["places"] is not None:
+        copy = folder / "output" / area / "places" / version / "places.json"
+        try:
+            doc = json.loads(copy.read_bytes())
+            faults = places_faults(doc, p["meta"], version, p["place_names"])
+        except (OSError, ValueError) as e:
+            doc, faults = None, [f"cannot be read ({type(e).__name__})"]
+        findings += [f"output/{area}/places/{version}/places.json: {f}" for f in faults]
+        notes["places"] = {"places": len(doc["places"]) if doc and not faults else None,
+                           "sha256 of the copy": sha(copy) if copy.is_file() else None}
 
     # 3. the host's limits
     sizes = {rel: (folder / rel).stat().st_size for rel in there if (folder / rel).is_file()}
@@ -1266,6 +1382,8 @@ def main(argv=None):
                          "may read the pages, and a header on every static answer tells them not to index them)")
     ap.add_argument("--viewer", type=Path, default=REPO_ROOT / "viewer", help="the pages' folder (tests and trials)")
     ap.add_argument("--worker", type=Path, default=REPO_ROOT / "worker", help="the folder of the host's function (tests and trials)")
+    ap.add_argument("--places-list", type=Path, default=PLACES_LIST, help="the list of places kept by hand (tests and trials)")
+    ap.add_argument("--places-notes", type=Path, default=PLACES_NOTES, help="the owner's notes on the places (tests and trials)")
     args = ap.parse_args(argv)
     if (args.out is None) == (args.check is None):
         ap.error("give --out <folder to make> or --check <folder made earlier>, one of the two")
@@ -1289,7 +1407,8 @@ def main(argv=None):
     elif not target.is_dir():
         raise Refused(f"{target} is not a folder")
 
-    p = plan(args.version, args.site_url, root=args.root, viewer=args.viewer, worker=args.worker, index=args.index)
+    p = plan(args.version, args.site_url, root=args.root, viewer=args.viewer, worker=args.worker, index=args.index,
+             places_list=args.places_list, places_notes=args.places_notes)
     # A new folder is made under a name that says it is not ready, and gets its own name only when the
     # check has found nothing; whatever else happens (a finding, an error on the way), it is removed
     folder = target if args.out is None else target.with_name(f"{target.name}.assembling-{os.getpid()}")

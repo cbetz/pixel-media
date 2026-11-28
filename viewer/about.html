@@ -70,7 +70,7 @@
     <li><strong>The ground is flat.</strong> Media&rsquo;s hills are not modelled. A search pin marks street level, at the foot of a building, not its roof.</li>
     <li><strong>The data has different dates.</strong> The aerial photographs, the laser survey and the land cover were made in different years, so a building put up or taken down in between can be missing or wrong.</li>
     <li><strong>Trees are stylised.</strong> They stand where the laser survey and the land cover show tree crowns. They are not individually surveyed trees.</li>
-    <li><strong>Buildings, not people.</strong> The map is made from data about buildings and land. It uses no owner names, sale records or tax data.</li>
+    <li><strong>Buildings, not people.</strong> The map is made from data about buildings and land. It uses no owner names, sale records or tax data, and it says nothing about private homes: a click on a house shows nothing.</li>
   </ul>
 
   <!-- The two live layers (viewer.js TRANSIT_CUTS, transit.js, weather.js). Said in words that are true of
@@ -99,16 +99,30 @@
     <li><strong>If your device is set to reduce motion,</strong> nothing falls and nothing glides: vehicles stand where they were last reported.</li>
   </ul>
 
+  <!-- Places (viewer.js PLACES_CUTS, places.js). Said in words that are true of every copy: a copy without a
+       file of places has none, and the page says "where". The list of links is filled in by about.js from the
+       same file the map page reads, where this copy has one. -->
+  <h2 id="places">Places</h2>
+  <p>Where a copy of the map has been set up for it, the town&rsquo;s public places answer: the courthouse, the library, churches, schools, parks, the station. Click or tap one, or type its name into the search box, and a thin line shows round the building, with a small card that says what it is. A click anywhere else, or the Escape key, takes both away. Nothing marks a place beforehand, and on a computer the pointer becomes a hand over one.</p>
+  <ul>
+    <li><strong>Which places.</strong> A short list kept by hand: public buildings and landmarks, places of worship, schools, parks and burial grounds, and the station. Shops and restaurants are not on it. A park answers with its card alone, without a line.</li>
+    <li><strong>Homes have no details.</strong> A click on a house does nothing, the same nothing as a click on a lawn or a street. The file of places holds the listed places and nothing else: it has no word about any home.</li>
+    <li><strong>Where the names come from.</strong> From this project&rsquo;s own list of landmarks, from public records of parks, and for some from OpenStreetMap (&copy; OpenStreetMap contributors).</li>
+    <li><strong>What your browser asks.</strong> One small file of the places and the code that reads it, from the same server as the page, the first time you move a mouse over the map, touch it or type into the search box, or when you open a link that names a place. This page asks for the same file, for the list below. Choosing a place sends nothing to anybody.</li>
+  </ul>
+  <p id="place-links-intro" hidden>The places of this copy of the map; each link opens the map there:</p>
+  <ul class="sources" id="place-links" hidden></ul>
+
   <h2 id="search">Address search and your privacy</h2>
   <p>The search box is the only part of the map page that talks to another service.</p>
   <ul>
     <li><strong>Where your text goes.</strong> What you type is sent to one geocoder, <span id="search-provider">the U.S. Census Bureau&rsquo;s geocoder</span> (<code id="search-host">geocoding.geo.census.gov</code>), and nowhere else.</li>
-    <li><strong>When.</strong> Only when you press Go or Enter. Nothing is sent while you type. If your text names no state or ZIP code, &ldquo;Media, PA&rdquo; is added to it first.</li>
+    <li><strong>When.</strong> Only when you press Go or Enter. Nothing is sent while you type. A text that names one of the map&rsquo;s <a href="#places">places</a> is answered on the page and is not sent at all; the last row of the list under the box sends a text on as an address, and says where. If your text names no state or ZIP code, &ldquo;Media, PA&rdquo; is added to it first.</li>
     <li><strong>What else the service learns.</strong> As with any web request, your internet address and the kind of browser you use. <span id="search-asker">The request does not say which page or site it comes from.</span> <span id="search-answer">The answer comes back as a small script; the page runs it in a sealed frame, where it cannot read or change the map page. In some browsers (Chrome, Edge and Safari among them) that script could still learn which site the frame is embedded in, though not which page.</span> The service&rsquo;s server may send a cookie of its own with its answer; whether a cookie from another site is kept is your browser&rsquo;s setting.</li>
-    <li><strong>Results are approximate.</strong> The geocoder places an address by its house number along the block, on the street, not at the building. In this project&rsquo;s checks that was 60 to 75 metres from two public buildings in Media, and within a few metres for a street corner. It knows street addresses and intersections, not the names of places.</li>
+    <li><strong>Results are approximate.</strong> The geocoder places an address by its house number along the block, on the street, not at the building. In this project&rsquo;s checks that was 60 to 75 metres from two public buildings in Media, and within a few metres for a street corner. The geocoder knows street addresses and intersections, not the names of places; a place&rsquo;s name is found on the page itself, where a copy of the map has places.</li>
     <li><strong>&ldquo;Outside this map&rdquo;</strong> means outside the borough line, even when the place is close enough to be drawn.</li>
   </ul>
-  <p>Everything else the pages load (the map&rsquo;s tiles, the pages and their scripts, and the vehicle and weather files described above) comes from the same server as the pages. There are no analytics, and no fonts or other scripts from other sites. The pages set no cookies and store nothing in your browser. The address of the page keeps your place on the map, so a link can be shared; it stays in your browser until you share it.</p>
+  <p>Everything else the pages load (the map&rsquo;s tiles, the pages and their scripts, and the vehicle, weather and places files described above) comes from the same server as the pages. There are no analytics, and no fonts or other scripts from other sites. The pages set no cookies and store nothing in your browser. The address of the page keeps your place on the map, so a link can be shared; it stays in your browser until you share it.</p>
 
   <h2>Data sources</h2>
   <!-- about.js rewords the last sentence for a test pattern, which shows none of this data -->

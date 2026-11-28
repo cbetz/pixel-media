@@ -94,6 +94,8 @@ GTFS = _js_const("GTFS_RELEASE", "transit.js")
 TRANSIT_CREDIT, WEATHER_CREDIT = _const("TRANSIT_CREDIT"), _const("WEATHER_CREDIT")
 # What a page asks for where a layer is on, beyond the map's own files
 WEATHER_FILES = ["/viewer/live.css", "/viewer/weather.js", "/output/live/weather.json"]
+# ... and once a visitor has moved a mouse over the map, touched it or typed into the search box (places.js)
+PLACES_FILES = ["/viewer/places.css", "/viewer/places.js", f"/output/{DEFAULT_AREA}/places/{DEFAULT_VERSION}/places.json"]
 
 
 def _vehicle_files(version=DEFAULT_VERSION):
@@ -274,6 +276,8 @@ def site(tmp_path_factory):
     unnamed = vs.write_map(root, UNNAMED, name=DEFAULT_AREA, label="A cut that viewer.js does not name")
     cut = meta if CUT == DEFAULT_VERSION else vs.write_map(root, CUT, name=DEFAULT_AREA, label="A cut with vehicle files")
     write_layers(root, list(dict.fromkeys([DEFAULT_VERSION, CUT])))
+    # The default version's places (viewer/places.js; tests/test_places_page.py), made up like the rest
+    vs.write_places(root, DEFAULT_VERSION, name=DEFAULT_AREA)
     # The second cut once more under another area's name (its tiles are a link): a map that is not this town's
     (root / "output" / "elsewhere" / "tiles").mkdir(parents=True)
     (root / "output" / "elsewhere" / "tiles" / CUT).symlink_to(root / "output" / DEFAULT_AREA / "tiles" / CUT, target_is_directory=True)
@@ -775,8 +779,22 @@ def test_live_layers_load_only_behind_their_gates():
     assert "import" not in re.sub(r"//.*", "", (VIEWER / "transit_core.js").read_text() + (VIEWER / "weather.js").read_text())
     # viewer.js fetches each module in one place, inside the test of its own gate, both inside the one for
     # the style rules; no switch in the file is a plain true or false any more
-    assert set(re.findall(r"import\(\"\./([\w.]+)\"\)", src)) == {"transit.js", "weather.js"}
-    assert len(re.findall(r"await import\(", src)) == 2 and "_ENABLED" not in src
+    assert set(re.findall(r"import\(\"\./([\w.]+)\"\)", src)) == {"transit.js", "weather.js", "places.js"}
+    assert len(re.findall(r"await import\(", src)) == 3 and "_ENABLED" not in src
+    # The places' module and its style rules come later still: not when the page loads, but when a visitor
+    # first asks (wakePlaces), and only where the page has places at all: this town's map, a cut named in
+    # PLACES_CUTS by its own map.json's version, never the offline copy, with its switch
+    assert 'const placesOn = ours && !!fit && params.get("places") !== "off" && PLACES_CUTS.has(meta.version);' in src
+    woken = src.index("    const loadPlaces = async () => {")
+    assert src.index("  if (placesOn) {\n    let waking = null;") < woken < src.index('await import("./places.js")')
+    assert [m.start() > woken for m in re.finditer(r"places\.css\"", src)] == [True, True]
+    # The list of cuts is read through the module and never imported by name, here and on the About page: a
+    # browser may hold these files beside an earlier mapfile.js for a few minutes round an upload, and a name
+    # that a module does not export stops every script of the page
+    for name in ("viewer.js", "about.js"):
+        text = (VIEWER / name).read_text()
+        assert not re.search(r"import \{[^}]*PLACES_CUTS[^}]*\}", text) and "mapfile.PLACES_CUTS ?? new Set()" in text, name
+    assert not re.search(r"<link[^>]*places\.css|<script[^>]*places\.js", (VIEWER / "index.html").read_text())
     gate = src.index("  if (cut || weatherOn) {")
     transit, weather = src.index("    if (cut) {\n      const { createTransitLayer } = await import(\"./transit.js\");"), \
         src.index("    if (weatherOn) {\n      const { createWeatherLayer } = await import(\"./weather.js\");")
@@ -877,6 +895,8 @@ def test_page_loads_pans_and_asks_only_its_own_server(open_page, site):
     page.wait_for_function("location.hash.startsWith('#x=')")
     assert page.evaluate("location.hash") == f"#x={round(float(sx))}&y={round(float(sy))}&z=0.500"
 
+    # Until here nobody has touched the page: nothing of the places has been asked for
+    assert not [u for u in page.seen.requests if "places" in u]
     # Pan: drag the map 200 px left and 100 px up; the view center moves the other way
     page.mouse.move(640, 500)
     page.mouse.down()
@@ -908,7 +928,8 @@ def test_page_loads_pans_and_asks_only_its_own_server(open_page, site):
     # layers the weather's three (its code, the layers' style rules and the
     # report) and the vehicles' (their code, the feed's file, and what was
     # built for the map and for this cut: _vehicle_files). Nobody is in the
-    # feed, so no route's shapes and not one tile of the building mask
+    # feed, so no route's shapes and not one tile of the building mask. The
+    # mouse has been over the map, so the places' three files have come too
     assert _outside(page, site) == []
     assert page.seen.failed == [], page.seen.failed
     assert page.seen.errors == [], page.seen.errors
@@ -919,7 +940,7 @@ def test_page_loads_pans_and_asks_only_its_own_server(open_page, site):
     assert sorted(set(paths) - set(tiles)) == sorted({
         "/viewer/index.html", "/viewer/viewer.css", "/viewer/vendor/openseadragon.min.js", "/viewer/viewer.js",
         "/viewer/mapfile.js", "/viewer/projection.js", "/viewer/geocode.js", "/viewer/inertia.js",
-        f"{base}/map.json", f"{base}/map.dzi", *WEATHER_FILES, *_vehicle_files()})
+        f"{base}/map.json", f"{base}/map.dzi", *WEATHER_FILES, *_vehicle_files(), *PLACES_FILES})
     assert _vehicle_files() == [
         "/viewer/live.css", "/viewer/transit.js", "/viewer/transit_core.js", "/output/live/vehicles.json",
         f"/output/{DEFAULT_AREA}/transit/{GTFS}/routes.json", f"/output/{DEFAULT_AREA}/transit/sprites.json",
@@ -942,11 +963,14 @@ def test_page_loads_pans_and_asks_only_its_own_server(open_page, site):
 def test_search_drops_the_pin_on_the_right_pixel(open_page, site):
     page = open_page()
     before = len(page.seen.requests)
-    # Typing sends nothing, anywhere
+    # Typing sends nothing to anybody: the first letter asks the page's own server for the places' three files
+    # (a place's name is answered on the page), and the address service hears nothing until Enter
     page.click("#q")
+    assert len(page.seen.requests) == before
     page.keyboard.type("201 w front st", delay=15)
     page.wait_for_timeout(400)
-    assert len(page.seen.requests) == before and page.seen.census == []
+    assert sorted(urllib.parse.urlparse(u).path for u in page.seen.requests[before:]) == sorted(PLACES_FILES)
+    assert page.seen.census == []
     page.keyboard.press("Enter")
     page.wait_for_selector(".pin", state="attached")
     page.wait_for_function("document.getElementById('status').textContent !== 'Searching…'")
@@ -1466,14 +1490,25 @@ def test_about_page_shows_this_maps_credits_and_asks_only_its_own_server(open_pa
                  "With no map open, nobody asks, and the weather service is not asked either",
                  "Your browser never talks to the weather service",
                  "A report more than two hours old is not shown", "nothing falls and nothing glides",
-                 "and the vehicle and weather files described above) comes from the same server as the pages"):
+                 "and the vehicle, weather and places files described above) comes from the same server as the pages"):
+        assert said in text, said
+    # The places (viewer/places.js; tests/test_places_page.py holds what the list of links shows): which
+    # answer, that a home has no details, where the names come from, and what a browser asks for
+    for said in ("the town’s public places answer", "Nothing marks a place beforehand", "A short list kept by hand",
+                 "Shops and restaurants are not on it", "A click on a house does nothing, the same nothing as a click on a lawn or a street",
+                 "The file of places holds the listed places and nothing else: it has no word about any home",
+                 "or when you open a link that names a place", "This page asks for the same file, for the list below",
+                 "© OpenStreetMap contributors",
+                 "Choosing a place sends nothing to anybody", "it says nothing about private homes",
+                 "is answered on the page and is not sent at all",
+                 "The geocoder knows street addresses and intersections, not the names of places"):
         assert said in text, said
     for gone in ("asks SEPTA every 15 seconds", "asks the weather service every five minutes",
                  "The computer that serves these pages"):
         assert gone not in text, gone
     assert text.count("Only that file, from the same server as the page.") == 2
     assert page.locator("main h2").all_inner_texts() == [
-        "THIS COPY OF THE MAP", "How the map is made", "What to keep in mind", "Live vehicles", "Weather",
+        "THIS COPY OF THE MAP", "How the map is made", "What to keep in mind", "Live vehicles", "Weather", "Places",
         "Address search and your privacy", "Data sources", "Where the code comes from"]
     # ... and nothing of how the parent's site was published, nor of what kind of service this one runs on
     for gone in NOT_ON_ABOUT_PAGE:
@@ -1490,7 +1525,7 @@ def test_about_page_shows_this_maps_credits_and_asks_only_its_own_server(open_pa
     assert _outside(page, site) == [] and page.seen.errors == [] and page.seen.failed == []
     assert sorted({urllib.parse.urlparse(u).path for u in page.seen.requests}) == sorted([
         "/viewer/about.html", "/viewer/about.css", "/viewer/about.js", "/viewer/mapfile.js", "/viewer/geocode.js",
-        f"/output/{DEFAULT_AREA}/tiles/{DEFAULT_VERSION}/map.json"])
+        f"/output/{DEFAULT_AREA}/tiles/{DEFAULT_VERSION}/map.json", PLACES_FILES[-1]])      # ... and this cut's places, for its list of links
     # The licence texts it links to are really there: the viewer library's, and the code's own
     assert page.request.get(f"{site.base}/viewer/vendor/LICENSE-openseadragon.txt").ok
     served = page.request.get(f"{site.base}/viewer/LICENSE.txt")
