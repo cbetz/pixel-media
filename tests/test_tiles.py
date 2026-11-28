@@ -1274,6 +1274,19 @@ def test_script_refuses_a_model_for_a_preview(cli, town, capsys):
 
 # How the project this code comes from drew its own map: words the about page used to print under every map
 PARENTS_METHOD = ("Gemini", "LoRA", "drew its map", "style add-on")
+# ... and the one sentence of the page's own text that says how the PUBLISHED map's look came about (the
+# owner's decision of Nov. 28, 2026; tests/test_viewer.py holds its words). It names that map and stands
+# under every copy alike. No other word of the page may say how a map was drawn that the page was not given
+PUBLISHED_STYLE = ("The published map\u2019s look comes from a style file, a small add-on model trained for this town "
+                   "on pairs of the borough\u2019s own renders and redraws of them made by Google\u2019s Gemini 3 Pro Image.")
+
+
+def parents_method_in(text):
+    """The words of PARENTS_METHOD in a page's text, the sentence on the published map's style left out; that
+    sentence must stand there exactly once."""
+    assert text.count(PUBLISHED_STYLE) == 1, "the sentence on the published map's style stands once on the page"
+    rest = text.replace(PUBLISHED_STYLE, "")
+    return [w for w in PARENTS_METHOD if w in rest]
 NOT_RECORDED = ["The drawing method of this copy was not recorded when its tiles were cut."]
 
 
@@ -1332,7 +1345,7 @@ def test_the_pages_show_a_new_cuts_note_and_its_drawing_record(browser, town):
             assert page.locator("#map-what").inner_text() == f"Testville, Nowhere ({NOTE}). {meta['description']}"
             assert page.locator("#kind").inner_text().lower() == "ai-generated illustration"
             text = page.locator("main").inner_text()
-            assert not [w for w in PARENTS_METHOD if w in text]
+            assert not parents_method_in(text)
             assert "Pixel Philly" in text and "MIT licence" in text, "the credit stands where it stood"
             assert {urllib.parse.urlparse(u).netloc for u in seen.urls} == {host} and seen.errors == []
 
@@ -1409,7 +1422,7 @@ def test_the_about_page_never_borrows_a_method_it_was_not_given(browser, town):
             with visit(browser, f"{base}/viewer/about.html?area=testmap&v=old", map_json=meta) as (page, seen):
                 assert method_lines(page) == want
                 text = page.locator("main").inner_text()
-                assert not [w for w in PARENTS_METHOD if w in text] and seen.errors == []
+                assert not parents_method_in(text) and seen.errors == []
         # the map page: where there is no note there is no badge for one
         for meta in (old, {k: v for k, v in old.items() if k != "note"}, {**old, "note": 7}, {**old, "note": "  "}):
             with visit(browser, f"{base}/viewer/index.html?area=testmap&v=old", map_json=meta) as (page, seen):
@@ -1425,6 +1438,7 @@ def test_the_about_page_never_borrows_a_method_it_was_not_given(browser, town):
 
 
 def test_what_the_page_files_say_of_the_map_and_of_a_search():
+    import html
     import re
 
     viewer = REPO_ROOT / "viewer"
@@ -1440,7 +1454,7 @@ def test_what_the_page_files_say_of_the_map_and_of_a_search():
     assert "in a sealed frame" in answer and "which site" in answer and "not which page" in answer
     assert "The request does not say which page or site it comes from." in about
     # R-prod-06: no word of how another map was drawn; the credit to that project stands where it stood
-    assert not [w for w in PARENTS_METHOD if w in about]
+    assert not parents_method_in(html.unescape(about))
     author = re.search(r"Pixel Philly by (.+?) \(MIT", tiles.ORIGIN_CREDIT).group(1)
     assert "Pixel Philly" in about and author in about and "MIT licence" in about
     assert tiles.ORIGIN_CREDIT.replace('"', "") in (viewer / "mapfile.js").read_text().replace('"\n  + "', "")
