@@ -23,7 +23,7 @@ Left out of the port: Pixel Philly's neighbourhood prints page, its data snapsho
 
 ## The drawing step
 
-The image model is Qwen-Image-Edit-2511 with the 8-step Lightning add-on (both Apache 2.0, pinned in `gpu/modal_app.py`), run on rented GPUs through Modal. The pixel-art look comes from a style file: a small add-on model (a LoRA) trained for this town with `scripts/14_train_lora.py --profile media`, on pairs of the borough's own renders and redraws of them made by Google's Gemini 3 Pro Image (`scripts/13_build_trainset.py`). `src/pixelmedia/gemini.py` notes that the Gemini API terms bar using the service "to develop models that compete with the Services"; it is said here so that anyone who reuses the map or the style knows how the style was made. How a copy of the map was drawn (run, model, style file, prompt) is recorded with its tiles and shown on its About page.
+The image model is Qwen-Image-Edit-2511 with the 8-step Lightning add-on (both Apache 2.0, pinned in `gpu/modal_app.py`), run on rented GPUs through Modal. The pixel-art look comes from a style file: a small add-on model (a LoRA) trained for this town with `scripts/14_train_lora.py --profile media`, on pairs of the borough's own renders and redraws of them made by Google's Gemini 3 Pro Image (`scripts/13_build_trainset.py`). `src/pixelmedia/gemini.py` notes that the Gemini API terms bar using the service "to develop models that compete with the Services"; it is said here so that anyone who reuses the map or the style knows how the style was made. [`docs/training.md`](docs/training.md) walks through training a style file for another town, with what each step cost here. How a copy of the map was drawn (run, model, style file, prompt) is recorded with its tiles and shown on its About page.
 
 ## How the map is made, in outline
 
@@ -131,6 +131,6 @@ MIT, see [`LICENSE`](LICENSE): copyright 2026 Stephen Stirling for Pixel Philly,
 
 ## What in this repository still describes Pixel Philly
 
-`CHANGELOG.md` below its first section, `docs/` and `data/README.md` are Pixel Philly's texts about Philadelphia, kept as the record of how the method was developed. Commands in them use that project's names (`PP_AREA`, `src/pixelphilly/`, `scripts/00_get_data.py`) and do not run here as written.
+`CHANGELOG.md` below its first section, `docs/history.md`, `docs/building_age_styles.md` and `data/README.md` are Pixel Philly's texts about Philadelphia, kept as the record of how the method was developed. Commands in them use that project's names (`PP_AREA`, `src/pixelphilly/`, `scripts/00_get_data.py`) and do not run here as written.
 
 Pixel Philly's Philadelphia data is still here as well: its area files under `config/` (every area but `media_borough.json`, with `config/retired/` and `config/flyover/`), reviewed lists such as `config/vessels.json`, `config/golf.json` and the two bridge lists, the scene and QA files of its areas in `data/processed/` (109 files) and `data/landmarks/manifest.json`. Some tests still load these files (`tests/test_area.py`, for one); Media's map is not built from them.

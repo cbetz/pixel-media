@@ -373,6 +373,480 @@ def test_media_tells_the_trainer_the_parents_settings_under_its_own_names(tmp_pa
     assert "philly" not in yaml.safe_dump(told) and "oldcity" not in yaml.safe_dump(told)
 
 
+# --- any town: the profile of the area PM_AREA picks, and a run under a name of its own ----
+
+TOWN = "springfield"
+TOWN_RUN = "qe2511_springfield_r16_v1"
+TOWN_CAPTION = "Redraw this render as isometric pixel art in the pixel springfield style."
+# the frames a set held out, in the order its plan.json names them (the lattice's)
+TOWN_HELD = ["frame_02_03", "frame_04_03", "frame_07_04", "frame_05_06"]
+
+
+def town_area(script, monkeypatch, tmp_path, name=TOWN):
+    """Point the script at a made-up area that PM_AREA picks and that has no
+    profile of its own: the toy area's frames under another name, each with
+    a render. Returns the folder its training set is built in."""
+    frames = [Frame(col=c, row=r, x0=c * PX, y0=r * PX, size=PX) for c, r in CELLS]
+    monkeypatch.setattr(script, "load_config", lambda asked=None: {"name": asked or name, "camera": {"frame_px": PX}})
+    monkeypatch.setattr(script, "area_setup", lambda cfg: (None, None, frames))
+    monkeypatch.setattr(script, "area_dir", lambda cfg, *parts: tmp_path.joinpath("output", cfg["name"], *parts))
+    renders = tmp_path / "output" / name / "renders"
+    renders.mkdir(parents=True)
+    for f in frames:
+        Image.new("RGB", (PX, PX), (f.col * 20, f.row * 30, 90)).save(renders / f"{f.name}.png")
+    return tmp_path / "output" / name / "trainset"
+
+
+def write_plan(folder, area=TOWN, held=tuple(TOWN_HELD), repainted=False):
+    """The plan.json scripts/13_build_trainset.py leaves beside a set (the keys the training script reads)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "plan.json").write_text(json.dumps({
+        "area": area, "prompt_version": "redraw_v5", "qa_rule": "copy", "water_repainted": repainted,
+        "held_out_frames": list(held), "held_out_views": [], "pairs_planned": {"total": 0}, "views": []}) + "\n")
+
+
+@pytest.fixture
+def town(monkeypatch, tmp_path):
+    """The script on a made-up town without a profile, and folders of the
+    test's own. Returns a namespace: script, set, run, log, argv (what a
+    command line of this town carries after the command)."""
+    script = load_script()
+    folder = town_area(script, monkeypatch, tmp_path)
+    box = types.SimpleNamespace(script=script, set=folder, run=tmp_path / "lora_run",
+                                log=tmp_path / "gpu_runs.jsonl", tmp=tmp_path)
+    box.argv = ["--profile", "area", "--run-dir", str(box.run), "--log", str(box.log)]
+    monkeypatch.setattr(script, "LOG", box.log)
+    monkeypatch.setitem(sys.modules, "modal", unreachable_modal())
+    return box
+
+
+def took_the_town(run=TOWN_RUN) -> str:
+    """The line every command of `--profile area` says first: a shell without PM_AREA would otherwise work on
+    Media without a word."""
+    return f"area {TOWN} (the one PM_AREA names; media_borough when it is not set): profile area, run {run}"
+
+
+def settings_of(script):
+    return (script.PROFILE, script.AREA, script.RUN, script.DATASET, script.CAPTION, script.TRAINSET, script.LOCAL_DS,
+            script.LOCAL_RUN, script.HELDOUT, script.SAMPLE_EVERY, script.TARGETS_NOTE)
+
+
+def test_a_town_without_a_profile_gets_one_from_its_name_and_its_sets_plan(town, monkeypatch, tmp_path):
+    make_set(town.set, [row_of(v) for v in lattice_ids(24)])
+    write_plan(town.set)
+    script = town.script
+    script.use_profile("area", run_dir=town.run)
+    assert (script.PROFILE, script.AREA) == ("area", TOWN)
+    assert (script.RUN, script.DATASET, script.CAPTION) == (TOWN_RUN, "springfield_v1", TOWN_CAPTION)
+    assert (script.TRAINSET, script.LOCAL_DS, script.LOCAL_RUN) == (town.set, town.set / "aitk", town.run)
+    # three sample frames, as the profiles written out have: the first three the set held out
+    assert script.HELDOUT == [(TOWN, n) for n in TOWN_HELD[:3]] and script.SAMPLE_EVERY == 500
+    assert script.TARGETS_NOTE == "{sources} {prompts}; water as the teacher drew it"
+    # ... and everything else the trainer is told is the parent's, as it is for this town
+    told = config_of(script, tmp_path, 24)
+    assert told == parents_config(TOWN_RUN, "springfield_v1", TOWN_CAPTION, [(TOWN, n) for n in TOWN_HELD[:3]], 500,
+                                  "{sources} {prompts}; water as the teacher drew it", 24)
+    assert "media" not in yaml.safe_dump(told) and "philly" not in yaml.safe_dump(told)
+    # without --run-dir its files lie where every run's do
+    script.use_profile("area")
+    assert script.LOCAL_RUN == REPO_ROOT / "output" / "lora" / TOWN_RUN
+    # a set whose river was repainted says so in the note; an area's name of two words stands in the caption as
+    # it is written, so that a caption typed from the name is the caption that was taught
+    other = town_area(script, monkeypatch, tmp_path, "new_hope")
+    write_plan(other, area="new_hope", held=["frame_09_06"], repainted=True)
+    script.use_profile("area", run_dir=town.run)
+    assert (script.RUN, script.DATASET) == ("qe2511_new_hope_r16_v1", "new_hope_v1")
+    assert script.CAPTION == "Redraw this render as isometric pixel art in the pixel new_hope style."
+    assert script.HELDOUT == [("new_hope", "frame_09_06")]
+    assert script.TARGETS_NOTE == "{sources} {prompts}; water repainted"
+    assert script.TRAINSET == other
+    # a set without a plan: no sample frame is guessed, and the note says nothing of the water
+    (other / "plan.json").unlink()
+    script.use_profile("area", run_dir=town.run)
+    assert script.HELDOUT == [] and script.TARGETS_NOTE == "{sources} {prompts}"
+    (other / "plan.json").write_text("not json")
+    script.use_profile("area", run_dir=town.run)
+    assert script.HELDOUT == []
+    # an area whose name is no folder's name gets no run
+    town_area(script, monkeypatch, tmp_path, "up/there")
+    with pytest.raises(SystemExit, match="gives no name for a run"):
+        script.use_profile("area", run_dir=town.run)
+
+
+@pytest.mark.parametrize("area,profile", [("media_borough", "media"), ("oldcity", "oldcity")])
+def test_on_an_area_with_a_profile_of_its_own_the_areas_profile_is_that_one(area, profile, monkeypatch):
+    script = load_script()
+    assert script.OWN_PROFILE[area] == profile and set(script.OWN_PROFILE.values()) <= set(script.PROFILES)
+    monkeypatch.setattr(script, "load_config", lambda asked=None: {"name": asked or area})
+    script.use_profile("area")
+    as_area = settings_of(script)
+    script.use_profile(profile)
+    assert as_area == settings_of(script) and script.PROFILE == profile  # name for name, the profile's name too
+    # every profile that says which area its pairs lie on is that area's own
+    for name, p in script.PROFILES.items():
+        if p.get("AREA"):
+            assert script.OWN_PROFILE[p["AREA"]] == name
+
+
+def test_the_area_is_the_one_every_script_reads(monkeypatch):
+    # PM_AREA picks it, by the loader all scripts share; without it the area is this town
+    script = load_script()
+    monkeypatch.setenv("PM_AREA", "media_borough")
+    script.use_profile("area")
+    assert (script.PROFILE, script.RUN) == ("media", MEDIA_RUN)
+    monkeypatch.delenv("PM_AREA")
+    script.use_profile("area")
+    assert (script.PROFILE, script.RUN) == ("media", MEDIA_RUN)
+    monkeypatch.setenv("PM_AREA", "oldcity")
+    script.use_profile("area")
+    assert (script.PROFILE, script.RUN) == ("oldcity", "qe2511_oldcity_r16_v1")
+
+
+def test_a_new_towns_style_is_prepared_launched_and_looked_at_from_the_command_line_alone(town, monkeypatch, capsys):
+    ids = lattice_ids(24)
+    make_set(town.set, [row_of(v) for v in ids])
+    write_plan(town.set)
+    script, ds = town.script, town.set / "aitk"
+    script.main(["prepare", "--dry-run", *town.argv])
+    assert sorted(p.name for p in ds.iterdir()) == ["control", "heldout", f"{TOWN_RUN}.yaml", "target"]
+    assert {(ds / "target" / f"{v}.txt").read_text() for v in ids} == {TOWN_CAPTION + "\n"}
+    held = sorted(p.name for p in (ds / "heldout").iterdir())
+    assert held == sorted(f"{TOWN}__{n}.{ext}" for n in TOWN_HELD[:3] for ext in ("png", "txt"))
+    told = yaml.safe_load((ds / f"{TOWN_RUN}.yaml").read_text())
+    note = "gemini-3-pro-image redraw_v5; water as the teacher drew it"  # read from the manifest's rows
+    assert told == parents_config(TOWN_RUN, "springfield_v1", TOWN_CAPTION, [(TOWN, n) for n in TOWN_HELD[:3]], 500,
+                                  note, 24)
+    said = capsys.readouterr().out
+    # every command says first which area it took: a shell without PM_AREA would work on Media without a word
+    assert said.splitlines()[0] == took_the_town()
+    assert said.splitlines()[1] == f"area: run {TOWN_RUN}, dataset springfield_v1, from {town.set}"
+    assert f"caption of every pair: {TOWN_CAPTION}" in said
+    assert "sample inputs every 500 steps: frame_02_03, frame_04_03, frame_07_04" in said
+    assert said.rstrip().endswith("DRY RUN: nothing was uploaded and Modal was not used.")
+
+    modal, seen = stand_in_modal()
+    monkeypatch.setitem(sys.modules, "modal", modal)
+    script.main(["prepare", *town.argv])
+    assert seen["uploads"] == [("dir", str(ds), "/datasets/springfield_v1"),
+                               ("file", str(ds / f"{TOWN_RUN}.yaml"), f"/configs/{TOWN_RUN}.yaml")]
+    prepared = json.loads((town.run / "prepared.json").read_text())
+    assert (prepared["profile"], prepared["run"], prepared["caption"]) == ("area", TOWN_RUN, TOWN_CAPTION)
+    assert prepared["samples"] == [f"{TOWN}__{n}" for n in TOWN_HELD[:3]] and prepared["uploaded"] is True
+
+    modal, seen = stand_in_modal(answer=good_answer(script, prepared))
+    monkeypatch.setitem(sys.modules, "modal", modal)
+    capsys.readouterr()
+    script.main(["start", *town.argv])
+    said = capsys.readouterr().out
+    assert said.splitlines()[0] == took_the_town()
+    assert said.splitlines()[1] == (f"run {TOWN_RUN} (area): 24 pairs, 2,000 steps, rank 16, on one H100 of the Modal "
+                                    "app pixel-media-train")
+    assert f"the style file: /runs/lora/{TOWN_RUN}/{TOWN_RUN}.safetensors in the Modal Volume pm-runs" in said
+    assert seen["remote"] == [("pixel-media-train", "check_config", (f"/runs/configs/{TOWN_RUN}.yaml",)),
+                              ("pixel-media-train", "list_run", (f"/runs/lora/{TOWN_RUN}",))]
+    assert seen["spawn"] == [("pixel-media-train", "train", (f"/runs/configs/{TOWN_RUN}.yaml",))]
+    info = json.loads((town.run / "call.json").read_text())
+    assert (info["run"], info["profile"], info["call_id"]) == (TOWN_RUN, "area", "fc-stand-in-1")
+
+    modal, seen = stand_in_modal(states={"fc-stand-in-1": "running"},
+                                 listing=[f"/runs/lora/{TOWN_RUN}/{TOWN_RUN}_000000250.safetensors"])
+    monkeypatch.setitem(sys.modules, "modal", modal)
+    script.main(["status", *town.argv])
+    said = capsys.readouterr().out
+    assert said.splitlines()[0] == took_the_town()
+    assert said.splitlines()[1].startswith(f"{TOWN_RUN} still running") and "checkpoints: 1  samples: 0" in said
+    assert seen["remote"] == [("pixel-media-train", "list_run", (f"/runs/lora/{TOWN_RUN}",))]
+    assert not town.log.exists()
+
+
+def test_a_town_whose_set_held_no_frame_out_is_asked_for_its_sample_frames(town, capsys):
+    # the first 24 frames of the lattice (its rows 2 to 4), none held out: rows 5 and 6 are ground the set never saw
+    make_set(town.set, [row_of(v) for v in lattice_ids(24, skip=())])
+    write_plan(town.set, held=())
+    for _ in range(2):  # ... and the same of a set that has no plan at all
+        with pytest.raises(SystemExit) as stop:
+            town.script.main(["prepare", "--dry-run", *town.argv])
+        assert str(stop.value) == (f"no sample frame: the plan of the set ({town.set / 'plan.json'}) names no frame "
+                                   "that was held out. Name frames the set never saw with --samples: the trainer "
+                                   "draws them as it goes, and they show which checkpoint to take. Nothing was built "
+                                   "or uploaded.")
+        assert not (town.set / "aitk").exists() and not town.run.exists()
+        (town.set / "plan.json").unlink(missing_ok=True)
+    # a frame that is named is checked like any sample frame: not one the set was taught
+    with pytest.raises(SystemExit, match="must be ground the set never saw, but frame_02_02 is in 1 pair"):
+        town.script.main(["prepare", "--dry-run", *town.argv, "--samples", "frame_02_02"])
+    with pytest.raises(SystemExit, match="not frames of springfield: frame_77_77"):
+        town.script.main(["prepare", "--dry-run", *town.argv, "--samples", "frame_77_77"])
+    capsys.readouterr()
+    town.script.main(["prepare", "--dry-run", *town.argv, "--samples", "frame_05_06", "frame_09_05"])
+    assert "sample inputs every 500 steps: frame_05_06, frame_09_05" in capsys.readouterr().out
+    held = sorted(p.name for p in (town.set / "aitk" / "heldout").iterdir())
+    assert held == sorted(f"{TOWN}__{n}.{ext}" for n in ("frame_05_06", "frame_09_05") for ext in ("png", "txt"))
+
+
+def test_a_set_planned_for_another_town_is_not_taught_under_this_ones_name(town):
+    make_set(town.set, [row_of(v) for v in lattice_ids(24)])
+    write_plan(town.set, area="shelbyville")
+    for command in ("prepare", "start", "status", "fetch"):
+        with pytest.raises(SystemExit) as stop:
+            town.script.main([command, *town.argv])
+        assert str(stop.value) == (f"the set in {town.set} was planned for shelbyville, not for springfield, the area "
+                                   "PM_AREA picks: a style is taught its own area's pairs. Nothing was built, "
+                                   "uploaded or launched.")
+    assert not (town.set / "aitk").exists() and not town.run.exists()
+    # the same of a set that --trainset names
+    elsewhere = town.tmp / "a_set"
+    make_set(elsewhere, [row_of(v) for v in lattice_ids(24)])
+    write_plan(elsewhere, area="shelbyville")
+    with pytest.raises(SystemExit, match="was planned for shelbyville, not for springfield"):
+        town.script.main(["prepare", "--dry-run", *town.argv, "--trainset", str(elsewhere)])
+    write_plan(elsewhere)
+    town.script.main(["prepare", "--dry-run", *town.argv, "--trainset", str(elsewhere)])
+    assert (elsewhere / "aitk" / f"{TOWN_RUN}.yaml").exists()
+
+
+def test_a_second_style_of_a_town_is_trained_under_a_name_of_its_own(town, monkeypatch, capsys):
+    second = "qe2511_springfield_r16_v2"
+    make_set(town.set, [row_of(v) for v in lattice_ids(24)])
+    write_plan(town.set)
+    script = town.script
+    first_run, second_run = town.tmp / "run_1", town.tmp / "run_2"
+    first = ["--profile", "area", "--run-dir", str(first_run), "--log", str(town.log)]
+    argv = ["--profile", "area", "--run-name", second, "--run-dir", str(second_run), "--log", str(town.log)]
+
+    # the first style is prepared and uploaded, and then the second
+    modal, seen = stand_in_modal()
+    monkeypatch.setitem(sys.modules, "modal", modal)
+    script.main(["prepare", *first])
+    first_config = town.set / "aitk" / f"{TOWN_RUN}.yaml"
+    before = {p.relative_to(town.set): p.read_bytes() for p in (town.set / "aitk").rglob("*") if p.is_file()}
+    before[Path("prepared.json")] = (first_run / "prepared.json").read_bytes()
+    modal, seen = stand_in_modal(remote_copy=True)
+    monkeypatch.setitem(sys.modules, "modal", modal)
+    capsys.readouterr()
+    script.main(["prepare", *argv])
+    assert capsys.readouterr().out.splitlines()[0] == took_the_town(second)
+    # everything of the second style is its own: the run, its config, its dataset in the Volume, its local copy
+    prepared = json.loads((second_run / "prepared.json").read_text())
+    assert (prepared["run"], prepared["dataset"], prepared["caption"]) == (second, f"{second}_pairs", TOWN_CAPTION)
+    ds = town.set / f"aitk_{second}"
+    assert prepared["folder"] == str(ds) and prepared["config"] == str(ds / f"{second}.yaml")
+    assert seen["removed"] == [(f"/datasets/{second}_pairs", True)]  # only its own earlier copy is cleared
+    assert seen["uploads"] == [("dir", str(ds), f"/datasets/{second}_pairs"),
+                               ("file", str(ds / f"{second}.yaml"), f"/configs/{second}.yaml")]
+    told = yaml.safe_load((ds / f"{second}.yaml").read_text())
+    assert told["config"]["name"] == second and told["meta"]["name"] == second
+    assert told["config"]["process"][0]["datasets"][0]["folder_path"] == f"/runs/datasets/{second}_pairs/target"
+    assert script.style_file() == f"/runs/lora/{second}/{second}.safetensors"
+    # ... and nothing of the first style was touched: its local copy and config, its record, its dataset's name
+    after = {p.relative_to(town.set): p.read_bytes() for p in (town.set / "aitk").rglob("*") if p.is_file()}
+    after[Path("prepared.json")] = (first_run / "prepared.json").read_bytes()
+    assert after == before and first_config.exists()
+    assert json.loads(before[Path("prepared.json")])["remote"]["dataset"] == "/datasets/springfield_v1"
+
+    # the second style is launched on its own config; the first can still be launched afterwards
+    modal, seen = stand_in_modal(answer=good_answer(script, prepared))
+    monkeypatch.setitem(sys.modules, "modal", modal)
+    script.main(["start", *argv])
+    assert seen["remote"] == [("pixel-media-train", "check_config", (f"/runs/configs/{second}.yaml",)),
+                              ("pixel-media-train", "list_run", (f"/runs/lora/{second}",))]
+    assert seen["spawn"] == [("pixel-media-train", "train", (f"/runs/configs/{second}.yaml",))]
+    assert json.loads((second_run / "call.json").read_text())["run"] == second
+    modal, seen = stand_in_modal(answer=good_answer(script, json.loads(before[Path("prepared.json")])))
+    monkeypatch.setitem(sys.modules, "modal", modal)
+    script.main(["start", *first])
+    assert seen["spawn"] == [("pixel-media-train", "train", (f"/runs/configs/{TOWN_RUN}.yaml",))]
+    monkeypatch.setitem(sys.modules, "modal", unreachable_modal())
+
+    # the lines that say what to run next name the run
+    third = [*argv[:2], "--run-name", "qe2511_springfield_r16_v3", "--run-dir", str(town.tmp / "run_3")]
+    script.main(["prepare", "--dry-run", *third])
+    capsys.readouterr()
+    script.main(["start", "--dry-run", *third])
+    assert ("not uploaded yet: `start` would refuse until `prepare --profile area --run-name "
+            "qe2511_springfield_r16_v3` has run without --dry-run") in capsys.readouterr().out
+    with pytest.raises(SystemExit) as stop:
+        script.main(["status", *third])
+    assert str(stop.value).endswith("`start --profile area --run-name qe2511_springfield_r16_v3` launches one.")
+    # ... and a command without the name is of the town's first run
+    with pytest.raises(SystemExit, match=f"is of another run \\({second}\\), not of {TOWN_RUN}: run `prepare --profile "
+                                         "area` first"):
+        script.main(["start", "--dry-run", "--profile", "area", "--run-dir", str(second_run)])
+    # without --run-dir the run's files lie under its own name
+    script.use_profile("area", run=second)
+    assert script.LOCAL_RUN == REPO_ROOT / "output" / "lora" / second and script.LOCAL_DS == town.set / f"aitk_{second}"
+
+
+def test_a_run_is_named_so_that_it_takes_no_other_runs_place(town, monkeypatch):
+    script = town.script
+    # a profile that is written out takes a name the same way; its own name is no other name
+    script.use_profile("media", run="qe2511_media_r16_v2")
+    assert (script.RUN, script.DATASET, script.CAPTION) == ("qe2511_media_r16_v2", "qe2511_media_r16_v2_pairs",
+                                                            MEDIA_CAPTION)
+    assert script.LOCAL_DS == script.TRAINSET / "aitk_qe2511_media_r16_v2"
+    assert script.named() == "--profile media --run-name qe2511_media_r16_v2"
+    for run in (MEDIA_RUN, None):
+        script.use_profile("media", run=run)
+        assert (script.RUN, script.DATASET, script.named()) == (MEDIA_RUN, "media_v1", "--profile media")
+        assert script.LOCAL_DS == script.TRAINSET / "aitk"
+    # a name that is no folder's name is refused before anything is built; an empty one (a variable that was
+    # never set) is not taken for "the first run"
+    for bad in ("", "../elsewhere", "a/b", ".hidden", "two words", "x" * 81, "-rf"):
+        with pytest.raises(SystemExit, match="--run-name: .* a run's name is a folder in the Volume"):
+            script.use_profile("media", run=bad)
+    with pytest.raises(SystemExit, match="--run-name: '' is not letters"):
+        script.main(["status", *town.argv, "--run-name", ""])
+    # the name of another profile's run is not taken: its config, its folder and its records would be replaced
+    for profile, other, run in (("area", "media", MEDIA_RUN), ("media", "oldcity", "qe2511_oldcity_r16_v1"),
+                                ("oldcity", "clean", "qe2511_clean_r16_v1")):
+        with pytest.raises(SystemExit) as stop:
+            script.use_profile(profile, run=run)
+        assert str(stop.value).startswith(f"--run-name: {run} is the {other} profile's (run {run}, dataset ")
+        assert str(stop.value).endswith("Nothing was built, uploaded or launched.")
+    # a named run's dataset can never be a profile's own: those end in _v1, a named run's in _pairs
+    for name in ("media_v1", "springfield_v1", "oldcity_v1"):
+        script.use_profile("area", run=name)
+        assert script.DATASET == f"{name}_pairs"
+        assert script.DATASET not in {p["DATASET"] for p in script.PROFILES.values()} | {"springfield_v1"}
+    assert all(p["DATASET"].endswith("_v1") for p in script.PROFILES.values())
+    # an area that is named like a profile would be given that profile's run: it must name its own
+    for area, other in (("media", "media"), ("clean", "clean")):
+        town_area(script, monkeypatch, town.tmp, area)
+        with pytest.raises(SystemExit) as stop:
+            script.use_profile("area")
+        assert str(stop.value).startswith(f"the area's name ({area}) gives the run qe2511_{area}_r16_v1 and the "
+                                          f"dataset {area}_v1, of which one is the {other} profile's")
+        assert "--run-name" in str(stop.value)
+        script.use_profile("area", run=f"qe2511_{area}_town_r16_v1")
+        assert (script.RUN, script.DATASET) == (f"qe2511_{area}_town_r16_v1", f"qe2511_{area}_town_r16_v1_pairs")
+    # the option's name is no short form of --run-dir, and --run alone is no option: it could be either
+    with pytest.raises(SystemExit) as stop:
+        script.main(["status", "--profile", "media", "--run", "somewhere"])
+    assert stop.value.code == 2
+
+
+# --- the guide (docs/training.md): what it tells a reader to run is what the scripts take ----
+
+GUIDE = REPO_ROOT / "docs" / "training.md"
+
+
+def guide_commands() -> list:
+    """The command lines of the guide's bash blocks, a continued line joined to its first."""
+    lines = []
+    for block in re.findall(r"```bash\n(.*?)```", GUIDE.read_text(), re.S):
+        lines += [line.strip() for line in block.replace("\\\n", " ").splitlines() if line.strip()]
+    return lines
+
+
+def options_of(path) -> set:
+    """Every option a script's parser is given, read from its source."""
+    source = (REPO_ROOT / path).read_text()
+    return {name for call in re.findall(r"add_argument\(((?:\s*\"--[\w-]+\",?)+)", source)
+            for name in re.findall(r"--[\w-]+", call)}
+
+
+def test_every_command_of_the_guide_is_one_its_script_takes():
+    from pixelmedia import trainset_views as tv
+    from pixelmedia.joint_canvas import LAYOUTS
+
+    script = load_script()
+    commands = guide_commands()
+    assert len(commands) >= 15
+    seen = set()
+    for line in commands:
+        words = line.split()
+        if line.startswith("SET=("):
+            # the options every call of the set's builder carries: checked as that script's
+            path, words = "scripts/13_build_trainset.py", line[len("SET=("):].rstrip(")").split()
+        else:
+            found = [w for w in words if re.fullmatch(r"(scripts|gpu)/[\w.]+\.py", w)]
+            assert len(found) == 1, f"a command of the guide names no script, or two: {line}"
+            path = found[0]
+            assert words[:2] == ["uv", "run"], line  # as the README's commands are run
+        assert (REPO_ROOT / path).exists(), path
+        seen.add(path)
+        given = {w.split("=")[0] for w in words if w.startswith("--")}
+        unknown = given - options_of(path)
+        assert not unknown, f"{path} takes no {sorted(unknown)} (the guide: {line})"
+        values = {w: words[i + 1] for i, w in enumerate(words[:-1]) if w.startswith("--")}
+        if path == "scripts/14_train_lora.py":
+            assert words[words.index(path) + 1] in ("prepare", "start", "status", "fetch"), line
+            assert values["--profile"] == script.AREA_PROFILE, line
+        if "--prompt" in values:
+            prompt = (REPO_ROOT / "prompts" / f"{values['--prompt']}.txt").read_text()
+            assert "{water_sentence}" in prompt, values["--prompt"]
+        if "--qa" in values:
+            assert values["--qa"] == tv.QA_COPY
+        if "--windows" in values:
+            assert values["--windows"] in LAYOUTS
+    assert seen == {"scripts/07_redraw.py", "scripts/13_build_trainset.py", "scripts/14_train_lora.py",
+                    "scripts/15_joint_sample.py", "scripts/15b_first_look.py", "gpu/train_app.py"}
+    # the options the text names outside its commands are options too, of a script the guide names
+    text = GUIDE.read_text()
+    scripts = {p for p in seen if p.startswith("scripts/")} | set(re.findall(r"`(scripts/[\w.]+\.py)`", text))
+    known = set().union(*(options_of(p) for p in scripts))
+    named = set(re.findall(r"`(--[\w-]+)", text))
+    assert named and not named - known, sorted(named - known)
+    assert "--run-name" in named and "--run-name" in options_of("scripts/14_train_lora.py")
+
+
+def test_the_guides_names_and_figures_are_the_codes(monkeypatch, tmp_path):
+    from pixelmedia import gemini
+    from pixelmedia import trainset_views as tv
+
+    text = GUIDE.read_text()
+    # every file it names is in the repository
+    paths = set(re.findall(r"`((?:scripts|gpu|prompts|config|src|tests|docs)/[\w./-]+\.(?:py|txt|json|md))`", text))
+    assert len(paths) >= 5
+    for path in sorted(paths | {".env.example"}):
+        assert (REPO_ROOT / path).exists(), path
+    # the names a town without a profile gets are the ones the script makes for it
+    script = load_script()
+    # (an area whose name has two words: what the guide writes with <area> holds letter for letter, so that a
+    # reader who puts the name in gets the run that was trained and the caption that was taught)
+    folder = town_area(script, monkeypatch, tmp_path, "new_hope")
+    write_plan(folder, area="new_hope")
+    script.use_profile("area", run_dir=tmp_path / "run")
+    for made in (script.RUN, script.CAPTION, script.style_file()):
+        assert "new_hope" in made and made.replace("new_hope", "<area>") in text, made
+    # ... wherever it writes them
+    assert set(re.findall(r"qe2511_<area>\w*", text)) == {script.RUN.replace("new_hope", "<area>")}
+    assert set(re.findall(r"Redraw this render as isometric pixel art[^.]*\.", text)) \
+        == {script.CAPTION.replace("new_hope", "<area>")}
+    assert "the first three the set held out" in text and script.AREA_SAMPLES == 3
+    # the settings and the prices it quotes are the ones the scripts hold
+    trainer = config_of(script, tmp_path, 24)["config"]["process"][0]
+    assert f"rank {trainer['network']['linear']}, {trainer['train']['steps']:,} steps" in text
+    assert trainer["train"]["lr"] == 1e-4 and "a learning rate of 1e-4" in text
+    assert trainer["datasets"][0]["resolution"] == [768, 1024] and "at 768 and 1,024 px" in text
+    assert f"a checkpoint every {trainer['save']['save_every']} steps" in text
+    assert f"pictures of the sample frames every {trainer['sample']['sample_every']}" in text
+    assert f"in {trainer['sample']['sample_steps']} steps without the Lightning add-on" in text
+    assert script.TRAIN_TIMEOUT_S == 3 * 3600 and "stops itself after 3 hours" in text
+    assert f"${gemini.PRICE_PER_IMAGE} a teacher picture" in text and f"${script.H100_PER_HOUR} an hour of H100" in text
+    assert f"`{gemini.KEY_NAME}=`" in text
+    assert f"a shift of at most {tv.MAX_SHIFT} px" in text and f"at most {tv.MAX_COPIED:.0%} copied" in text
+    builder = (REPO_ROOT / "scripts" / "13_build_trainset.py").read_text()
+    assert "MAX_WATER = 0.85" in builder and "more than 85% water" in text
+    assert "--max-calls\", type=int, default=160" in builder  # the cap the guide's command carries is the script's own
+    # what it says of Media's own set is what the set's builder holds for this town
+    held = re.search(r"\"media_borough\": \{[^}]*\"held_out_frames\": \[([^\]]*)\]", builder).group(1)
+    assert len(held.split(",")) == 4 and "Media held out 4 of its 28 frames" in text
+    # nothing of the machine it was written on, and nobody's address
+    assert not re.search(r"/Users/|/home/|[\w.+-]+@[\w-]+\.\w+|session_", text)
+
+
+def test_the_readme_points_to_the_guide_and_does_not_call_it_pixel_phillys():
+    readme = (REPO_ROOT / "README.md").read_text()
+    assert "[`docs/training.md`](docs/training.md)" in readme
+    last = readme.split("## What in this repository still describes Pixel Philly")[1]
+    assert "`docs/history.md`, `docs/building_age_styles.md` and `data/README.md` are Pixel Philly's texts" in last
+    assert "`docs/`" not in last
+    # ... and those two are still all that lies beside the guide
+    assert sorted(p.name for p in (REPO_ROOT / "docs").glob("*.md")) == ["building_age_styles.md", "history.md",
+                                                                        "training.md"]
+
+
 # --- the training app: its limits, its notes, its check --------------------------------
 
 def fake_app_modal(call_id="fc-1"):

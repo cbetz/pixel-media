@@ -15,11 +15,12 @@ A release of Pixel Media is a version of the map. A published version's tiles ar
 - Drawn by an image model from the 3D render. Two steps follow the drawing, by rules and without a model: water the drawing lost is given back (a brook, as one line), and the trolley's rails are continued along State Street where the drawing stopped.
 - SEPTA's vehicles and the airport's weather, from one on-demand function beside static files.
 
-### Since v1 (Nov. 27 and 28, 2026): the pages, the vehicle layer and the places; the frozen tiles of v1 are not rebuilt
+### Since v1 (Nov. 27 and 28, 2026): the pages, the vehicle layer, the places and a guide to training a style; the frozen tiles of v1 are not rebuilt
 
 - Viewer: pixel art stays crisp at exactly 1:1 in every window; the keyboard can no longer mirror, turn or close the map; the zoom buttons and pasted links keep the page's limits.
 - Vehicles: each direction of the railway and of the trolley lies on its own track; trains are erased under the road bridge; a bus faces the way it drives; route files and mask tiles carry a stamp, so a returning browser draws with the uploaded files; a bus that runs the trolley's route is drawn as a bus on its own route; a spur of a bus route's line is left out.
 - Places: a click on a public place, or its name in the search box, shows a thin outline and a small card (34 places: public buildings, places of worship, schools, the station, parks and burial grounds). Nothing is drawn until a visitor asks, and a home answers nothing.
+- Training a style for another town: `docs/training.md` walks through it with what each step cost here, and `scripts/14_train_lora.py --profile area` makes a town's training profile from its own files, so that no code is edited (`--run-name` trains a second style under a name of its own).
 
 ### The port (Nov. 24 to 26, 2026)
 

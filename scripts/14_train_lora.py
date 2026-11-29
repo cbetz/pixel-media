@@ -7,6 +7,22 @@ Profiles (--profile), each one run under its own names:
   media    this town's: run qe2511_media_r16_v1, dataset media_v1, the pairs
            of output/media_borough/trainset (scripts/13_build_trainset.py),
            the parent's settings otherwise
+  area     the area PM_AREA picks, as every other script reads it. For Old
+           City and for Media Borough that is their profile above, name for
+           name. Any other area gets a profile from its own name and from
+           the plan of its training set (plan.json, which
+           scripts/13_build_trainset.py writes): run qe2511_<area>_r16_v1,
+           dataset <area>_v1, the caption "... in the pixel <area> style."
+           (the area's name as it is written), the pairs of
+           output/<area>/trainset, and as sample frames the first three the
+           set held out, in the lattice's order (--samples names others);
+           the parent's settings otherwise. A new town edits no code. Each
+           command first says which area it took
+--run-name NAME trains under another name than the profile's (a second style
+of the same town). The run and its local folder take that name; its dataset
+in the Volume is <NAME>_pairs and its local copy trainset/aitk_<NAME>, so
+that nothing of the first style is replaced. Every command of that run is
+given it. A name that is another profile's run is refused.
 
 Subcommands:
   prepare  build the ai-toolkit dataset from the training set (target/,
@@ -64,19 +80,21 @@ Usage (the parent's profile needs no --profile):
   .venv/bin/python scripts/14_train_lora.py start --profile media
   .venv/bin/python scripts/14_train_lora.py status --profile media
   .venv/bin/python scripts/14_train_lora.py fetch --profile media
+  PM_AREA=<area> .venv/bin/python scripts/14_train_lora.py prepare --profile area --dry-run
   ... --trainset, --run-dir and --log point a try-out at folders of its own
 """
 
 import argparse
 import hashlib
 import json
+import re
 import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
 
-from pixelmedia.projection import REPO_ROOT, area_dir, area_setup, load_config
+from pixelmedia.projection import DEFAULT_AREA, REPO_ROOT, area_dir, area_setup, load_config
 
 RUN = "qe2511_oldcity_r16_v1"
 # The pinned Qwen-Image-Edit-2511 commit (BASE_REV in gpu/modal_app.py) as a
@@ -159,24 +177,129 @@ PROFILES = {
     },
 }
 
+# --profile area: the profile of the area PM_AREA picks. The areas named here have one above, and theirs is
+# taken name for name (on this town `--profile area` is `--profile media`). Any other area gets one made from
+# its name and from the plan of its training set (area_profile below)
+AREA_PROFILE = "area"
+OWN_PROFILE = {"oldcity": "oldcity", "media_borough": "media"}
+# How many of the frames a set held out are drawn as samples, as the profiles above name three
+AREA_SAMPLES = 3
+# A run's name is a folder in the Volume and on this machine, and the name of its config file
+RUN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+# Was the run named on the command line (--run-name)? The lines that say which command to run next name it then
+RUN_GIVEN = False
+# The area `--profile area` took (None under a profile that was asked for by its name)
+PICKED_AREA = None
 
-def use_profile(name, trainset=None, run_dir=None, samples=None):
+
+def set_plan(folder) -> dict:
+    """What the build of a training set noted of its plan (plan.json of
+    scripts/13_build_trainset.py: the area, the frames held out, whether the
+    targets' water was repainted); {} for a set without one, or with one
+    that cannot be read."""
+    try:
+        plan = json.loads((Path(folder) / "plan.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return plan if isinstance(plan, dict) else {}
+
+
+def area_profile(trainset=None):
+    """(name, settings) of the profile of the area PM_AREA picks.
+
+    An area of OWN_PROFILE has a profile above: that one, under its own
+    name. Any other area gets one under the name "area", from the area's
+    name and from its set's plan: the names of the run, of the dataset and
+    in the caption (the area's name as it is written, so that a caption
+    typed from the name is the caption taught); the first AREA_SAMPLES
+    frames the set held out as the sample frames (none when the plan names
+    none: `prepare` then asks for --samples); the note's words on the
+    water. Everything else the trainer is told is the parent's.
+
+    SystemExit when the set was planned for another area: a style is not
+    taught another town's pairs under this one's name by oversight."""
+    global PICKED_AREA
+    cfg = load_config()
+    area = PICKED_AREA = cfg["name"]
+    if area in OWN_PROFILE:
+        return OWN_PROFILE[area], PROFILES[OWN_PROFILE[area]]
+    run = f"qe2511_{area}_r16_v1"
+    if not RUN_NAME.fullmatch(run):
+        raise SystemExit(f"the area's name ({area!r}) gives no name for a run: {bad_run_name(run)}")
+    folder = Path(trainset) if trainset else area_dir(cfg, "trainset")
+    plan = set_plan(folder)
+    if plan.get("area") not in (None, area):
+        raise SystemExit(f"the set in {shown(folder)} was planned for {plan['area']}, not for {area}, the area "
+                         "PM_AREA picks: a style is taught its own area's pairs. Nothing was built, uploaded or "
+                         "launched.")
+    held = [n for n in plan.get("held_out_frames") or [] if isinstance(n, str)]
+    repainted = plan.get("water_repainted")
+    water = "; water repainted" if repainted is True else "; water as the teacher drew it" if repainted is False else ""
+    return AREA_PROFILE, {
+        "RUN": run,
+        "DATASET": f"{area}_v1",
+        "CAPTION": f"Redraw this render as isometric pixel art in the pixel {area} style.",
+        "TRAINSET": folder,
+        "AREA": area,
+        "HELDOUT": [(area, n) for n in held[:AREA_SAMPLES]],
+        "SAMPLE_EVERY": 500,
+        "TARGETS_NOTE": "{sources} {prompts}" + water,
+    }
+
+
+def bad_run_name(run) -> str:
+    """What is wrong with a run's name, in a line."""
+    return (f"{run!r} is not letters, digits, '_', '.' and '-' (at most 80, a letter or a digit first), and a "
+            "run's name is a folder in the Volume and on this machine. Nothing was built, uploaded or launched.")
+
+
+def use_profile(name, trainset=None, run_dir=None, samples=None, run=None):
     """Switch the module settings to a profile (default: the original run).
     trainset and run_dir point a try-out at folders of its own; samples
-    names other sample frames of the profile's area."""
+    names other sample frames of the profile's area; run names the run
+    instead of the profile's own name (--run-name).
+
+    A run that is named has files of its own everywhere: its folder in the
+    Volume and here, its config, its dataset in the Volume (<run>_pairs: a
+    profile's own dataset ends in _v1, so the two never meet) and its local
+    copy of the pairs (trainset/aitk_<run>). SystemExit for a name that is
+    no folder's name, and for a run or a dataset that is another
+    profile's: an area that is named like one, or a --run-name that is."""
     global PROFILE, AREA, RUN, DATASET, CAPTION, TRAINSET, LOCAL_DS, LOCAL_RUN, HELDOUT, SAMPLE_EVERY, TARGETS_NOTE
-    p = PROFILES[name]
+    global RUN_GIVEN, PICKED_AREA
+    PICKED_AREA = None
+    if name == AREA_PROFILE:
+        name, p = area_profile(trainset)
+    else:
+        p = PROFILES[name]
     PROFILE, AREA = name, p.get("AREA")
     RUN, DATASET, CAPTION, TRAINSET = p["RUN"], p["DATASET"], p["CAPTION"], p["TRAINSET"]
     HELDOUT, SAMPLE_EVERY, TARGETS_NOTE = p["HELDOUT"], p["SAMPLE_EVERY"], p["TARGETS_NOTE"]
+    if run is not None and not RUN_NAME.fullmatch(run):
+        raise SystemExit(f"--run-name: {bad_run_name(run)}")
+    RUN_GIVEN = run is not None and run != RUN  # the profile's own name is no other name
+    if RUN_GIVEN:
+        RUN, DATASET = run, f"{run}_pairs"
+    for other, q in PROFILES.items():
+        if other != name and (RUN == q["RUN"] or DATASET == q["DATASET"]):
+            whose = (f"--run-name: {RUN} is" if RUN_GIVEN else
+                     f"the area's name ({AREA}) gives the run {RUN} and the dataset {DATASET}, of which one is")
+            raise SystemExit(f"{whose} the {other} profile's (run {q['RUN']}, dataset {q['DATASET']}): its files "
+                             "would be replaced. Give this run a name of its own with --run-name. Nothing was "
+                             "built, uploaded or launched.")
     if trainset:
         TRAINSET = Path(trainset)
-    LOCAL_DS = TRAINSET / "aitk"
+    LOCAL_DS = TRAINSET / (f"aitk_{RUN}" if RUN_GIVEN else "aitk")
     LOCAL_RUN = Path(run_dir) if run_dir else REPO_ROOT / "output" / "lora" / RUN
     if samples:
         if AREA is None:
             raise SystemExit(f"--samples names frames of a profile's own area; the {name} profile has none")
         HELDOUT = [(AREA, n) for n in samples]
+
+
+def named() -> str:
+    """The options that name this profile and this run on a command line."""
+    return f"--profile {PROFILE}" + (f" --run-name {RUN}" if RUN_GIVEN else "")
 
 
 def shown(path) -> str:
@@ -363,6 +486,11 @@ def prepare(dry_run=False, leave_out=(), mixed_prompts=False):
         builder = "scripts/23_build_clean_trainset.py" if PROFILE == "clean" else "scripts/13_build_trainset.py"
         raise SystemExit(f"no training set at {shown(TRAINSET)} (it has no manifest.jsonl): build the set first "
                          f"(the {PROFILE} profile's is made by {builder}). Nothing was built or uploaded.")
+    if not HELDOUT:
+        # only an area's own profile can come without: its sample frames are the ones its set held out
+        raise SystemExit(f"no sample frame: the plan of the set ({shown(TRAINSET / 'plan.json')}) names no frame that "
+                         "was held out. Name frames the set never saw with --samples: the trainer draws them as it "
+                         "goes, and they show which checkpoint to take. Nothing was built or uploaded.")
     rows = [json.loads(line) for line in manifest.read_text().splitlines() if line.strip()]
     ok, undone = taken_pairs(rows, leave_out)
 
@@ -512,16 +640,16 @@ def read_prepared() -> dict:
     line, when there is no prepared set or its config was changed since."""
     path = LOCAL_RUN / "prepared.json"
     if not path.exists():
-        raise SystemExit(f"no prepared set for {RUN} ({shown(path)} is not there): run `prepare --profile {PROFILE}` "
+        raise SystemExit(f"no prepared set for {RUN} ({shown(path)} is not there): run `prepare {named()}` "
                          "first. Nothing was launched.")
     prepared = json.loads(path.read_text())
     if prepared.get("run") != RUN:
         raise SystemExit(f"{shown(path)} is of another run ({prepared.get('run')}), not of {RUN}: run `prepare "
-                         f"--profile {PROFILE}` first. Nothing was launched.")
+                         f"{named()}` first. Nothing was launched.")
     cfg_yaml = Path(prepared["config"])
     if not cfg_yaml.exists() or hashlib.sha256(cfg_yaml.read_bytes()).hexdigest() != prepared["config_sha256"]:
         raise SystemExit(f"the config of the prepared set ({shown(cfg_yaml)}) is gone or was changed after "
-                         f"`prepare`: run `prepare --profile {PROFILE}` again. Nothing was launched.")
+                         f"`prepare`: run `prepare {named()}` again. Nothing was launched.")
     trainer = yaml.safe_load(cfg_yaml.read_text())["config"]["process"][0]
     prepared["steps"] = trainer["train"]["steps"]
     prepared["rank"] = trainer["network"]["linear"]
@@ -642,8 +770,8 @@ def start(dry_run=False, again=False):
     call_path = LOCAL_RUN / "call.json"
     earlier = json.loads(call_path.read_text()) if call_path.exists() else None
     if not dry_run and not prepared.get("uploaded"):
-        raise SystemExit(f"the set was prepared with --dry-run and is not in the Volume: run `prepare --profile "
-                         f"{PROFILE}` without --dry-run first. Nothing was launched.")
+        raise SystemExit(f"the set was prepared with --dry-run and is not in the Volume: run `prepare "
+                         f"{named()}` without --dry-run first. Nothing was launched.")
     if not dry_run and earlier and not earlier.get("call_id"):
         raise SystemExit(f"a launch of {RUN} was begun {earlier.get('started_at')} and its call id was not written "
                          "down. " + no_call_id(call_path) + " Nothing was launched.")
@@ -655,7 +783,7 @@ def start(dry_run=False, again=False):
         print(line)
     if dry_run:
         if not prepared.get("uploaded"):
-            print(f"not uploaded yet: `start` would refuse until `prepare --profile {PROFILE}` has run without "
+            print(f"not uploaded yet: `start` would refuse until `prepare {named()}` has run without "
                   "--dry-run")
         if earlier:
             print(f"started before (call {earlier.get('call_id')}, {earlier['started_at']}): `start` would refuse "
@@ -697,7 +825,7 @@ def start(dry_run=False, again=False):
                          "from other code. Deploy gpu/train_app.py again. Nothing was launched.")
     if (answer.get("pairs"), answer.get("pairs_sha256")) != (prepared["pairs"], prepared["pairs_sha256"]):
         raise SystemExit(f"the Volume holds {answer.get('pairs')} pairs, and they are not the {prepared['pairs']} "
-                         f"that were prepared: run `prepare --profile {PROFILE}` again. Nothing was launched.")
+                         f"that were prepared: run `prepare {named()}` again. Nothing was launched.")
     # ai-toolkit goes on from the newest save it finds under the run's name: a run that is meant to start
     # from nothing must find none, and one whose finished file is there has nothing left to train
     saves = [f for f in modal.Function.from_name(APP, "list_run").remote(f"/runs/lora/{RUN}")
@@ -757,7 +885,7 @@ def read_call() -> dict:
     path = LOCAL_RUN / "call.json"
     if not path.exists():
         raise SystemExit(f"no run of {RUN} was started from here ({shown(path)} is not there): "
-                         f"`start --profile {PROFILE}` launches one.")
+                         f"`start {named()}` launches one.")
     info = json.loads(path.read_text())
     if not info.get("call_id"):
         raise SystemExit(f"a launch of {RUN} was begun {info.get('started_at')} and its call id was not written "
@@ -838,8 +966,14 @@ def main(argv=None):
     global LOG
     ap = argparse.ArgumentParser()
     ap.add_argument("command", choices=["prepare", "start", "status", "fetch"])
-    ap.add_argument("--profile", default="oldcity", choices=list(PROFILES),
-                    help="oldcity: the original (Gemini-target) run; clean: Candidate B; media: this town's")
+    ap.add_argument("--profile", default="oldcity", choices=[*PROFILES, AREA_PROFILE],
+                    help="oldcity: the original (Gemini-target) run; clean: Candidate B; media: this town's; "
+                         "area: the area PM_AREA picks (Old City's and Media's are the ones named here; any other "
+                         "area gets one made from its name and from the plan of its training set)")
+    ap.add_argument("--run-name", metavar="NAME",
+                    help="train under this name instead of the profile's (a second style of the same town); the run "
+                         "has files of its own everywhere, and nothing of the first style is replaced. Give it to "
+                         "every command of the run")
     ap.add_argument("--dry-run", action="store_true",
                     help="prepare: build the folder and the config, print what would be uploaded, upload nothing. "
                          "start: print the cost, the limit and where the file will live, launch nothing. "
@@ -865,7 +999,11 @@ def main(argv=None):
         ap.error("--again belongs to start")
     if a.dry_run and a.command not in ("prepare", "start"):
         ap.error("--dry-run belongs to prepare and start")
-    use_profile(a.profile, a.trainset, a.run_dir, a.samples)
+    use_profile(a.profile, a.trainset, a.run_dir, a.samples, a.run_name)
+    if a.profile == AREA_PROFILE:
+        # said first, every time: a shell without PM_AREA would otherwise work on Media without a word
+        print(f"area {PICKED_AREA} (the one PM_AREA names; {DEFAULT_AREA} when it is not set): profile {PROFILE}, "
+              f"run {RUN}")
     if a.log:
         LOG = Path(a.log)
     if a.command == "prepare":
